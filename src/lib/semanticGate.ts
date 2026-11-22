@@ -185,10 +185,10 @@ interface IndexedIntentExemplar {
 }
 
 let cachedAnchors: CachedAnchor[] | null = null;
-let anchorInitPromise: Promise<CachedAnchor[]> | null = null;
+let isEnrichingAnchors = false;
 
 let cachedIntentExemplars: IndexedIntentExemplar[] | null = null;
-let intentInitPromise: Promise<IndexedIntentExemplar[]> | null = null;
+let isEnrichingExemplars = false;
 
 function mapIntentToDomain(intent: string): Exclude<SemanticDomain, 'OUT_OF_DOMAIN'> {
   switch (intent) {
@@ -230,95 +230,158 @@ function computeLexicalOverlap(queryTokens: string[], targetTokens: string[]): n
 }
 
 /**
- * Pre-computes and caches vector embeddings for all 7 core application domains.
+ * Synchronously builds deterministic concept vector anchors for instant zero-latency initialization (<1ms).
  */
-export async function ensureDomainAnchorsInitialized(): Promise<CachedAnchor[]> {
+export function getDeterministicAnchors(): CachedAnchor[] {
   if (cachedAnchors) return cachedAnchors;
-  if (anchorInitPromise) return anchorInitPromise;
+  const entries: CachedAnchor[] = [];
+  const domains = Object.keys(DOMAIN_ANCHOR_PHRASES) as Array<Exclude<SemanticDomain, 'OUT_OF_DOMAIN'>>;
 
-  anchorInitPromise = (async () => {
-    const entries: CachedAnchor[] = [];
-    const domains = Object.keys(DOMAIN_ANCHOR_PHRASES) as Array<Exclude<SemanticDomain, 'OUT_OF_DOMAIN'>>;
-
-    for (const domain of domains) {
-      const phrases = DOMAIN_ANCHOR_PHRASES[domain];
-      for (const phrase of phrases) {
-        const [vector, deterministicVector] = await Promise.all([
-          embedText(phrase),
-          Promise.resolve(computeDeterministicSemanticVector(phrase)),
-        ]);
-        entries.push({
-          domain,
-          phrase,
-          vector,
-          deterministicVector,
-        });
-      }
+  for (const domain of domains) {
+    const phrases = DOMAIN_ANCHOR_PHRASES[domain];
+    for (const phrase of phrases) {
+      const deterministicVector = computeDeterministicSemanticVector(phrase);
+      entries.push({
+        domain,
+        phrase,
+        vector: deterministicVector, // Pre-seeded with deterministic vector until neural enrichment
+        deterministicVector,
+      });
     }
+  }
 
-    cachedAnchors = entries;
-    return entries;
-  })();
-
-  return anchorInitPromise;
+  cachedAnchors = entries;
+  return entries;
 }
 
 /**
- * Pre-computes and caches EmbeddingGemma vector embeddings across the full JEV_VOICE_DATASET
- * for fine-grained natural language search and semantic intent generation.
+ * Background enrichment: upgrades anchors with neural embeddings non-blockingly once the model is warm.
+ */
+async function enrichAnchorsWithNeuralEmbeddings(): Promise<void> {
+  if (isEnrichingAnchors || !clientEmbedder.isModelReady() || !cachedAnchors) return;
+  isEnrichingAnchors = true;
+
+  try {
+    const batchSize = 6;
+    for (let i = 0; i < cachedAnchors.length; i += batchSize) {
+      const chunk = cachedAnchors.slice(i, i + batchSize);
+      await Promise.all(
+        chunk.map(async (anchor) => {
+          try {
+            const neuralVec = await embedText(anchor.phrase);
+            if (neuralVec && neuralVec.length > 0) {
+              anchor.vector = neuralVec;
+            }
+          } catch {}
+        })
+      );
+      // Yield to main thread between batches to guarantee silky 60fps UI
+      await new Promise((resolve) => setTimeout(resolve, 15));
+    }
+  } finally {
+    isEnrichingAnchors = false;
+  }
+}
+
+/**
+ * Pre-computes and caches vector embeddings for all 7 core application domains.
+ * Returns instantly with deterministic vectors, enriching in background when model is warm.
+ */
+export async function ensureDomainAnchorsInitialized(): Promise<CachedAnchor[]> {
+  const anchors = getDeterministicAnchors();
+  if (clientEmbedder.isModelReady() && !isEnrichingAnchors) {
+    enrichAnchorsWithNeuralEmbeddings().catch(() => {});
+  }
+  return anchors;
+}
+
+/**
+ * Synchronously builds deterministic concept vector intent exemplars for instant zero-latency initialization (<1ms).
+ */
+export function getDeterministicIntentExemplars(): IndexedIntentExemplar[] {
+  if (cachedIntentExemplars) return cachedIntentExemplars;
+  const exemplars: IndexedIntentExemplar[] = [];
+
+  for (const record of JEV_VOICE_DATASET) {
+    const domain = mapIntentToDomain(record.intent);
+    const defaultTaskName =
+      record.taskName ||
+      (record.intent === 'TASK_CREATE' || record.intent === 'TASK_LOG_QUICK'
+        ? toTitleCaseLocal(
+            (record.utterances[0] || '')
+              .replace(/^(?:start|begin|do|run)\s+/i, '')
+              .replace(/\s+(?:timer|session|break|exercise|sprint|block|review)$/i, '')
+              .trim()
+          )
+        : undefined);
+
+    for (const utterance of record.utterances) {
+      const normalizedPhrase = normalizeVoiceSpeech(utterance);
+      const tokens = normalizedPhrase.replace(/[^a-z0-9\s]/g, ' ').split(/\s+/).filter(Boolean);
+      const deterministicVector = computeDeterministicSemanticVector(normalizedPhrase);
+
+      exemplars.push({
+        phrase: utterance,
+        normalizedPhrase,
+        tokens,
+        intent: record.intent,
+        actionType: record.actionType,
+        taskName: defaultTaskName,
+        category: record.category as VoiceCategory | undefined,
+        durationMinutes: record.durationMinutes,
+        targetRoute: record.targetRoute,
+        coinsAwarded: record.coinsAwarded,
+        speechFeedback: record.speechFeedback,
+        domain,
+        vector: deterministicVector, // Pre-seeded with deterministic vector until neural enrichment
+        deterministicVector,
+      });
+    }
+  }
+
+  cachedIntentExemplars = exemplars;
+  return exemplars;
+}
+
+/**
+ * Background enrichment: upgrades intent exemplars with neural embeddings non-blockingly once the model is warm.
+ */
+async function enrichExemplarsWithNeuralEmbeddings(): Promise<void> {
+  if (isEnrichingExemplars || !clientEmbedder.isModelReady() || !cachedIntentExemplars) return;
+  isEnrichingExemplars = true;
+
+  try {
+    const batchSize = 8;
+    for (let i = 0; i < cachedIntentExemplars.length; i += batchSize) {
+      const chunk = cachedIntentExemplars.slice(i, i + batchSize);
+      await Promise.all(
+        chunk.map(async (ex) => {
+          try {
+            const neuralVec = await embedText(ex.normalizedPhrase);
+            if (neuralVec && neuralVec.length > 0) {
+              ex.vector = neuralVec;
+            }
+          } catch {}
+        })
+      );
+      // Yield to main thread between batches to guarantee silky 60fps UI
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    }
+  } finally {
+    isEnrichingExemplars = false;
+  }
+}
+
+/**
+ * Pre-computes and caches EmbeddingGemma vector embeddings across the full JEV_VOICE_DATASET.
+ * Returns instantly with deterministic vectors, enriching in background when model is warm.
  */
 export async function ensureIntentEmbeddingsInitialized(): Promise<IndexedIntentExemplar[]> {
-  if (cachedIntentExemplars) return cachedIntentExemplars;
-  if (intentInitPromise) return intentInitPromise;
-
-  intentInitPromise = (async () => {
-    const exemplars: IndexedIntentExemplar[] = [];
-
-    for (const record of JEV_VOICE_DATASET) {
-      const domain = mapIntentToDomain(record.intent);
-      const defaultTaskName =
-        record.taskName ||
-        (record.intent === 'TASK_CREATE' || record.intent === 'TASK_LOG_QUICK'
-          ? toTitleCaseLocal(
-              (record.utterances[0] || '')
-                .replace(/^(?:start|begin|do|run)\s+/i, '')
-                .replace(/\s+(?:timer|session|break|exercise|sprint|block|review)$/i, '')
-                .trim()
-            )
-          : undefined);
-
-      for (const utterance of record.utterances) {
-        const normalizedPhrase = normalizeVoiceSpeech(utterance);
-        const tokens = normalizedPhrase.replace(/[^a-z0-9\s]/g, ' ').split(/\s+/).filter(Boolean);
-        const [vector, deterministicVector] = await Promise.all([
-          embedText(normalizedPhrase),
-          Promise.resolve(computeDeterministicSemanticVector(normalizedPhrase)),
-        ]);
-
-        exemplars.push({
-          phrase: utterance,
-          normalizedPhrase,
-          tokens,
-          intent: record.intent,
-          actionType: record.actionType,
-          taskName: defaultTaskName,
-          category: record.category as VoiceCategory | undefined,
-          durationMinutes: record.durationMinutes,
-          targetRoute: record.targetRoute,
-          coinsAwarded: record.coinsAwarded,
-          speechFeedback: record.speechFeedback,
-          domain,
-          vector,
-          deterministicVector,
-        });
-      }
-    }
-
-    cachedIntentExemplars = exemplars;
-    return exemplars;
-  })();
-
-  return intentInitPromise;
+  const exemplars = getDeterministicIntentExemplars();
+  if (clientEmbedder.isModelReady() && !isEnrichingExemplars) {
+    enrichExemplarsWithNeuralEmbeddings().catch(() => {});
+  }
+  return exemplars;
 }
 
 export interface SemanticGateResult {
@@ -359,10 +422,11 @@ export async function evaluateSemanticGate(
     };
   }
 
+  const isNeuralReady = clientEmbedder.isModelReady();
   const [anchors, exemplars, queryVector] = await Promise.all([
     ensureDomainAnchorsInitialized(),
     ensureIntentEmbeddingsInitialized(),
-    embedText(clean),
+    isNeuralReady ? embedText(clean) : Promise.resolve([]),
   ]);
   const queryDetVector = computeDeterministicSemanticVector(clean);
   const queryTokens = clean.replace(/[^a-z0-9\s]/g, ' ').split(/\s+/).filter(Boolean);
@@ -373,7 +437,7 @@ export async function evaluateSemanticGate(
 
   for (const anchor of anchors) {
     let sim = 0;
-    if (queryVector.length === anchor.vector.length) {
+    if (queryVector.length > 0 && queryVector.length === anchor.vector.length) {
       sim = cosineSimilarity(queryVector, anchor.vector);
     }
     const detSim = cosineSimilarity(queryDetVector, anchor.deterministicVector);
@@ -401,7 +465,7 @@ export async function evaluateSemanticGate(
     }
 
     let neuralSim = 0;
-    if (queryVector.length === ex.vector.length) {
+    if (queryVector.length > 0 && queryVector.length === ex.vector.length) {
       neuralSim = cosineSimilarity(queryVector, ex.vector);
     }
     const detSim = cosineSimilarity(queryDetVector, ex.deterministicVector);
@@ -521,9 +585,10 @@ export async function searchCommandsAndTasksWithEmbeddingGemma(
   const clean = normalizeVoiceSpeech(sanitized);
   if (!clean) return [];
 
+  const isNeuralReady = clientEmbedder.isModelReady();
   const [exemplars, queryVector] = await Promise.all([
     ensureIntentEmbeddingsInitialized(),
-    embedText(clean),
+    isNeuralReady ? embedText(clean) : Promise.resolve([]),
   ]);
   const queryDetVector = computeDeterministicSemanticVector(clean);
   const queryTokens = clean.replace(/[^a-z0-9\s]/g, ' ').split(/\s+/).filter(Boolean);
@@ -534,7 +599,7 @@ export async function searchCommandsAndTasksWithEmbeddingGemma(
   // 1. Score canonical intents
   for (const ex of exemplars) {
     let neuralSim = 0;
-    if (queryVector.length === ex.vector.length) {
+    if (queryVector.length > 0 && queryVector.length === ex.vector.length) {
       neuralSim = cosineSimilarity(queryVector, ex.vector);
     }
     const detSim = cosineSimilarity(queryDetVector, ex.deterministicVector);
@@ -586,7 +651,7 @@ export async function searchCommandsAndTasksWithEmbeddingGemma(
   // 2. Score user's personalized routine tasks via EmbeddingGemma + Fuzzy/Phonetic alignment
   const cleanCoreTaskQuery = extractTaskQueryFromSpeech(clean);
   const coreQueryVector =
-    cleanCoreTaskQuery && cleanCoreTaskQuery !== clean
+    cleanCoreTaskQuery && cleanCoreTaskQuery !== clean && isNeuralReady
       ? await embedText(cleanCoreTaskQuery)
       : queryVector;
   const coreQueryDetVector =
@@ -608,13 +673,13 @@ export async function searchCommandsAndTasksWithEmbeddingGemma(
     const taskNorm = normalizeVoiceSpeech(task.name);
     const taskTokens = taskNorm.replace(/[^a-z0-9\s]/g, ' ').split(/\s+/).filter(Boolean);
     const [taskVec, taskDetVec] = await Promise.all([
-      embedText(taskNorm),
+      isNeuralReady ? embedText(taskNorm) : Promise.resolve([]),
       Promise.resolve(computeDeterministicSemanticVector(taskNorm)),
     ]);
 
     // Neural cosine similarity against both full query and extracted core query
     let neuralSim = 0;
-    if (queryVector.length === taskVec.length) {
+    if (queryVector.length > 0 && queryVector.length === taskVec.length) {
       const fullNeural = cosineSimilarity(queryVector, taskVec);
       const coreNeural = cosineSimilarity(coreQueryVector, taskVec);
       neuralSim = Math.max(fullNeural, coreNeural);
@@ -759,29 +824,66 @@ interface PillarAnchorVector {
 }
 
 let cachedPillarVectors: PillarAnchorVector[] | null = null;
-let pillarInitPromise: Promise<PillarAnchorVector[]> | null = null;
+let isEnrichingPillars = false;
 
-async function getPillarAnchorVectors(): Promise<PillarAnchorVector[]> {
+export function getDeterministicPillarVectors(): PillarAnchorVector[] {
   if (cachedPillarVectors) return cachedPillarVectors;
-  if (pillarInitPromise) return pillarInitPromise;
+  const vectors: PillarAnchorVector[] = [];
+  for (const category of LIFESTYLE_PILLARS) {
+    const phrases = LIFESTYLE_CANONICAL_ANCHORS[category] || [];
+    for (const phrase of phrases) {
+      const detVec = computeDeterministicSemanticVector(phrase);
+      vectors.push({ category, vector: detVec, deterministicVector: detVec });
+    }
+  }
+  cachedPillarVectors = vectors;
+  return vectors;
+}
 
-  pillarInitPromise = (async () => {
-    const vectors: PillarAnchorVector[] = [];
-    for (const category of LIFESTYLE_PILLARS) {
-      const phrases = LIFESTYLE_CANONICAL_ANCHORS[category] || [];
-      for (const phrase of phrases) {
-        const [vec, detVec] = await Promise.all([
-          embedText(phrase),
-          Promise.resolve(computeDeterministicSemanticVector(phrase)),
-        ]);
-        vectors.push({ category, vector: vec, deterministicVector: detVec });
+async function enrichPillarsWithNeuralEmbeddings(): Promise<void> {
+  if (isEnrichingPillars || !clientEmbedder.isModelReady() || !cachedPillarVectors) return;
+  isEnrichingPillars = true;
+  try {
+    for (const pillar of cachedPillarVectors) {
+      const phrases = LIFESTYLE_CANONICAL_ANCHORS[pillar.category] || [];
+      const phrase = phrases[0] || '';
+      if (phrase) {
+        try {
+          const vec = await embedText(phrase);
+          if (vec && vec.length > 0) {
+            pillar.vector = vec;
+          }
+        } catch {}
       }
     }
-    cachedPillarVectors = vectors;
-    return vectors;
-  })();
+  } finally {
+    isEnrichingPillars = false;
+  }
+}
 
-  return pillarInitPromise;
+async function getPillarAnchorVectors(): Promise<PillarAnchorVector[]> {
+  const vectors = getDeterministicPillarVectors();
+  if (clientEmbedder.isModelReady() && !isEnrichingPillars) {
+    enrichPillarsWithNeuralEmbeddings().catch(() => {});
+  }
+  return vectors;
+}
+
+/**
+ * Warm up all semantic gate indices and proactively preload neural weights in the background.
+ */
+export function warmupSemanticGate(): void {
+  getDeterministicAnchors();
+  getDeterministicIntentExemplars();
+  getDeterministicPillarVectors();
+
+  if (typeof window !== 'undefined') {
+    clientEmbedder.preload('low').then(() => {
+      enrichAnchorsWithNeuralEmbeddings().catch(() => {});
+      enrichExemplarsWithNeuralEmbeddings().catch(() => {});
+      enrichPillarsWithNeuralEmbeddings().catch(() => {});
+    }).catch(() => {});
+  }
 }
 
 export interface TaskClassificationResult {
@@ -824,8 +926,9 @@ export async function classifyTaskTitleWithEmbeddings(
     };
   }
 
+  const isNeuralReady = clientEmbedder.isModelReady();
   const [titleVector, titleDetVector, pillarVectors] = await Promise.all([
-    embedText(cleanTitle),
+    isNeuralReady ? embedText(cleanTitle, { allowFastFallback: true }) : Promise.resolve([]),
     Promise.resolve(computeDeterministicSemanticVector(cleanTitle)),
     getPillarAnchorVectors(),
   ]);
@@ -876,7 +979,7 @@ export async function classifyTaskTitleWithEmbeddings(
     if (!cleanExisting) continue;
 
     const [existingVec, existingDetVec] = await Promise.all([
-      embedText(cleanExisting),
+      isNeuralReady ? embedText(cleanExisting, { allowFastFallback: true }) : Promise.resolve([]),
       Promise.resolve(computeDeterministicSemanticVector(cleanExisting)),
     ]);
 

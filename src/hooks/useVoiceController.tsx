@@ -27,7 +27,14 @@ import {
   ensureDomainAnchorsInitialized,
   ensureIntentEmbeddingsInitialized,
   searchCommandsAndTasksWithEmbeddingGemma,
+  warmupSemanticGate,
 } from '@/lib/semanticGate';
+import {
+  preloadEmbedder,
+  getEmbedderStatus,
+  onEmbedderStatusChange,
+  type ModelLoadingStatus,
+} from '@/lib/clientEmbedder';
 
 export interface VoiceContextValue {
   // Visibility / HUD toggle state
@@ -44,6 +51,9 @@ export interface VoiceContextValue {
   isExecuting: boolean;
   isSpeaking: boolean;
   isProcessing: boolean;
+  modelStatus: ModelLoadingStatus;
+  isModelWarming: boolean;
+  isModelReady: boolean;
   transcript: string;
   detectedIntent: VoiceIntentPayload | null;
   error: string | null;
@@ -144,6 +154,27 @@ export function VoiceProvider({ children, onActionComplete, onStateChange }: Voi
   const setIsOpen = useCallback((open: boolean) => {
     isOpenRef.current = open;
     setIsOpenState(open);
+  }, []);
+
+  const [modelStatus, setModelStatus] = useState<ModelLoadingStatus>(() => {
+    return typeof window !== 'undefined' ? getEmbedderStatus() : 'idle';
+  });
+
+  useEffect(() => {
+    const unsub = onEmbedderStatusChange((newStatus) => {
+      setModelStatus(newStatus);
+    });
+
+    // Proactively warmup deterministic indexes and preload EmbeddingGemma non-blockingly right after mount
+    const timer = setTimeout(() => {
+      warmupSemanticGate();
+      preloadEmbedder('low').catch(() => {});
+    }, 600);
+
+    return () => {
+      unsub();
+      clearTimeout(timer);
+    };
   }, []);
 
   const [agentState, setAgentStateInternal] = useState<VoiceAgentState>('IDLE');
@@ -1159,6 +1190,8 @@ export function VoiceProvider({ children, onActionComplete, onStateChange }: Voi
   // High-level toggle methods
   const openAgentDM = useCallback(() => {
     setIsOpen(true);
+    warmupSemanticGate();
+    preloadEmbedder('high').catch(() => {});
     ensureDomainAnchorsInitialized().catch(() => {});
     ensureIntentEmbeddingsInitialized().catch(() => {});
     // Short tick to allow UI to mount before mic stream initialization
@@ -1205,6 +1238,9 @@ export function VoiceProvider({ children, onActionComplete, onStateChange }: Voi
     isExecuting: agentState === 'EXECUTING',
     isSpeaking: agentState === 'SPEAKING',
     isProcessing,
+    modelStatus,
+    isModelWarming: modelStatus === 'loading',
+    isModelReady: modelStatus === 'ready' || modelStatus === 'fallback',
     transcript,
     detectedIntent,
     error,

@@ -2,6 +2,8 @@
 
 export type EmbeddingVector = number[];
 
+export type ModelLoadingStatus = 'idle' | 'loading' | 'ready' | 'fallback' | 'error';
+
 const PRIMARY_WEBGPU_MODEL = 'google/embeddinggemma-300m';
 const FALLBACK_WASM_MODEL = 'Xenova/all-MiniLM-L6-v2';
 
@@ -10,6 +12,8 @@ class ClientEmbedderSingleton {
   private extractorPromise: Promise<any> | null = null;
   private activeBackend: 'webgpu' | 'wasm' | 'lexical-hybrid' = 'lexical-hybrid';
   private vectorCache = new Map<string, EmbeddingVector>();
+  private status: ModelLoadingStatus = 'idle';
+  private statusListeners: Set<(status: ModelLoadingStatus) => void> = new Set();
 
   private constructor() {}
 
@@ -22,6 +26,38 @@ class ClientEmbedderSingleton {
 
   public getBackend(): string {
     return this.activeBackend;
+  }
+
+  public getStatus(): ModelLoadingStatus {
+    return this.status;
+  }
+
+  public isModelReady(): boolean {
+    return this.status === 'ready' || this.status === 'fallback';
+  }
+
+  public isWarming(): boolean {
+    return this.status === 'loading';
+  }
+
+  public onStatusChange(listener: (status: ModelLoadingStatus) => void): () => void {
+    this.statusListeners.add(listener);
+    return () => {
+      this.statusListeners.delete(listener);
+    };
+  }
+
+  private setStatus(newStatus: ModelLoadingStatus) {
+    if (this.status !== newStatus) {
+      this.status = newStatus;
+      for (const listener of this.statusListeners) {
+        try {
+          listener(newStatus);
+        } catch (e) {
+          console.error('[ClientEmbedder] Listener error:', e);
+        }
+      }
+    }
   }
 
   private async hasWebGPU(): Promise<boolean> {
@@ -37,6 +73,36 @@ class ClientEmbedderSingleton {
   }
 
   /**
+   * Proactively warms up the model in background during browser idle time or immediately.
+   */
+  public preload(priority: 'low' | 'high' = 'low'): Promise<any> {
+    if (typeof window === 'undefined') return Promise.resolve(null);
+    if (this.status === 'ready' || this.status === 'fallback') {
+      return Promise.resolve(this.extractorPromise);
+    }
+    if (this.extractorPromise) {
+      return this.extractorPromise;
+    }
+
+    const run = () => {
+      if (this.status === 'idle') {
+        this.setStatus('loading');
+      }
+      return this.getExtractor();
+    };
+
+    if (priority === 'low' && 'requestIdleCallback' in window) {
+      return new Promise((resolve) => {
+        (window as any).requestIdleCallback(() => {
+          resolve(run());
+        }, { timeout: 2500 });
+      });
+    }
+
+    return run();
+  }
+
+  /**
    * Lazy-loads google/embeddinggemma-300m on WebGPU (q8) with automatic fallback to WASM (Xenova/all-MiniLM-L6-v2).
    */
   public async getExtractor(): Promise<any> {
@@ -44,42 +110,54 @@ class ClientEmbedderSingleton {
       return this.extractorPromise;
     }
 
+    this.setStatus('loading');
+
     this.extractorPromise = (async () => {
-      // Dynamically import @huggingface/transformers so ONNX/WASM runtime is never in initial bundle
-      const { pipeline, env } = await import('@huggingface/transformers');
-      if (typeof window !== 'undefined') {
-        env.useBrowserCache = true;
-        env.allowLocalModels = false;
-      }
+      try {
+        // Dynamically import @huggingface/transformers so ONNX/WASM runtime is never in initial bundle
+        const { pipeline, env } = await import('@huggingface/transformers');
+        if (typeof window !== 'undefined') {
+          env.useBrowserCache = true;
+          env.allowLocalModels = false;
+        }
 
-      const webgpuSupported = await this.hasWebGPU();
+        const webgpuSupported = await this.hasWebGPU();
 
-      if (webgpuSupported) {
+        if (webgpuSupported) {
+          try {
+            const extractor = await pipeline('feature-extraction', PRIMARY_WEBGPU_MODEL, {
+              device: 'webgpu',
+              dtype: 'q8',
+            });
+            this.activeBackend = 'webgpu';
+            this.setStatus('ready');
+            return extractor;
+          } catch (webgpuErr) {
+            console.warn(
+              `[ClientEmbedder] WebGPU load for ${PRIMARY_WEBGPU_MODEL} fell back to WASM (${FALLBACK_WASM_MODEL}):`,
+              webgpuErr
+            );
+          }
+        }
+
         try {
-          const extractor = await pipeline('feature-extraction', PRIMARY_WEBGPU_MODEL, {
-            device: 'webgpu',
+          const wasmExtractor = await pipeline('feature-extraction', FALLBACK_WASM_MODEL, {
+            device: 'wasm',
             dtype: 'q8',
           });
-          this.activeBackend = 'webgpu';
-          return extractor;
-        } catch (webgpuErr) {
-          console.warn(
-            `[ClientEmbedder] WebGPU load for ${PRIMARY_WEBGPU_MODEL} fell back to WASM (${FALLBACK_WASM_MODEL}):`,
-            webgpuErr
-          );
+          this.activeBackend = 'wasm';
+          this.setStatus('ready');
+          return wasmExtractor;
+        } catch (wasmErr) {
+          console.warn('[ClientEmbedder] WASM model load failed, using deterministic semantic projection:', wasmErr);
+          this.activeBackend = 'lexical-hybrid';
+          this.setStatus('fallback');
+          return null;
         }
-      }
-
-      try {
-        const wasmExtractor = await pipeline('feature-extraction', FALLBACK_WASM_MODEL, {
-          device: 'wasm',
-          dtype: 'q8',
-        });
-        this.activeBackend = 'wasm';
-        return wasmExtractor;
-      } catch (wasmErr) {
-        console.warn('[ClientEmbedder] WASM model load failed, using deterministic semantic projection:', wasmErr);
+      } catch (err) {
+        console.warn('[ClientEmbedder] Transformer initialization error, using deterministic projection:', err);
         this.activeBackend = 'lexical-hybrid';
+        this.setStatus('fallback');
         return null;
       }
     })();
@@ -124,14 +202,26 @@ class ClientEmbedderSingleton {
 
   /**
    * Generates a normalized embedding vector for input text, caching results in memory.
+   * If allowFastFallback is true and the neural model is still warming up, immediately
+   * returns the deterministic semantic concept vector (<0.1ms) without blocking.
    */
-  public async embed(text: string): Promise<EmbeddingVector> {
+  public async embed(
+    text: string,
+    options: { allowFastFallback?: boolean } = {}
+  ): Promise<EmbeddingVector> {
     const clean = text.toLowerCase().trim();
     if (!clean) return new Array(128).fill(0);
 
     const cacheKey = `${this.activeBackend}:${clean}`;
     const cached = this.vectorCache.get(cacheKey);
     if (cached) return cached;
+
+    // Fast-path: if model is still loading and caller allows fast fallback (e.g. typing, quick click),
+    // return deterministic vector immediately (<0.1ms) to eliminate any UI freeze
+    if (options.allowFastFallback && !this.isModelReady()) {
+      const fastVec = computeDeterministicSemanticVector(clean);
+      return fastVec;
+    }
 
     try {
       const extractor = await this.getExtractor();
@@ -266,11 +356,32 @@ export function computeDeterministicSemanticVector(text: string): EmbeddingVecto
 
 export const clientEmbedder = ClientEmbedderSingleton.getInstance();
 
-export async function embedText(text: string): Promise<EmbeddingVector> {
-  return clientEmbedder.embed(text);
+export async function embedText(
+  text: string,
+  options?: { allowFastFallback?: boolean }
+): Promise<EmbeddingVector> {
+  return clientEmbedder.embed(text, options);
 }
 
 export const computeClientEmbedding = embedText;
+
+export function isEmbedderReady(): boolean {
+  return clientEmbedder.isModelReady();
+}
+
+export function getEmbedderStatus(): ModelLoadingStatus {
+  return clientEmbedder.getStatus();
+}
+
+export function preloadEmbedder(priority: 'low' | 'high' = 'low'): Promise<any> {
+  return clientEmbedder.preload(priority);
+}
+
+export function onEmbedderStatusChange(
+  listener: (status: ModelLoadingStatus) => void
+): () => void {
+  return clientEmbedder.onStatusChange(listener);
+}
 
 /**
  * Builds a structured semantic descriptor for a tuned routine schedule to compute

@@ -44,6 +44,8 @@ export default function AgentDM() {
     isThinking,
     isExecuting,
     isSpeaking,
+    isModelWarming,
+    isModelReady,
     transcript,
     detectedIntent,
     startListening,
@@ -161,6 +163,9 @@ export default function AgentDM() {
                 {agentState === 'IDLE' && (
                   <div className="flex items-center gap-2">
                     <span className="relative flex h-2.5 w-2.5">
+                      {isModelWarming && (
+                        <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-primary opacity-75" />
+                      )}
                       <span className="relative inline-flex rounded-full h-2.5 w-2.5 bg-primary/80" />
                     </span>
                     <Mic className="w-3.5 h-3.5 text-primary" />
@@ -199,9 +204,16 @@ export default function AgentDM() {
                     <span className="text-xs font-black tracking-wider uppercase bg-gradient-to-r from-amber-400 to-amber-200 bg-clip-text text-transparent font-headline">
                       Agent DM
                     </span>
-                    <span className="text-[10px] text-slate-400 font-mono hidden sm:inline">
-                      • Click to Speak
-                    </span>
+                    {isModelWarming ? (
+                      <span className="text-[10px] text-amber-300/90 font-mono flex items-center gap-1">
+                        <span className="inline-block w-1.5 h-1.5 rounded-full bg-amber-400 animate-pulse" />
+                        Readying AI
+                      </span>
+                    ) : (
+                      <span className="text-[10px] text-slate-400 font-mono hidden sm:inline">
+                        • Click to Speak
+                      </span>
+                    )}
                   </div>
                 )}
 
@@ -334,8 +346,19 @@ export default function AgentDM() {
               <Sparkles className="w-5 h-5 text-primary" />
               Agent DM • Voice & Semantic Search HUD
             </DialogTitle>
-            <DialogDescription className="text-slate-400 text-xs">
-              Powered by Client-Side EmbeddingGemma Semantic Intent Search & JEV TypeSafe Engine.
+            <DialogDescription className="text-slate-400 text-xs flex flex-wrap items-center justify-between gap-1">
+              <span>Client-Side EmbeddingGemma & JEV TypeSafe Engine.</span>
+              {isModelWarming ? (
+                <span className="text-[10px] text-amber-300 font-mono flex items-center gap-1">
+                  <span className="w-1.5 h-1.5 rounded-full bg-amber-400 animate-pulse" />
+                  Warming in background
+                </span>
+              ) : isModelReady ? (
+                <span className="text-[10px] text-emerald-400 font-mono flex items-center gap-1">
+                  <span className="w-1.5 h-1.5 rounded-full bg-emerald-400" />
+                  Neural Ready
+                </span>
+              ) : null}
             </DialogDescription>
           </DialogHeader>
 
