@@ -200,6 +200,7 @@ export default function TaskForm() {
       task: params.task,
       duration: params.duration,
       forceRestart: "true",
+      autoStart: "true",
     });
     if (params.category) urlParams.append("category", params.category);
     if (params.color) urlParams.append("color", params.color);

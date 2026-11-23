@@ -535,6 +535,7 @@ function ReformersPageContent() {
                     duration: sprintDuration.toString(),
                     coOpSessionId: sid,
                     forceRestart: "true",
+                    autoStart: "true",
                 });
                 window.location.href = `/timer?${params.toString()}`;
             }
@@ -1773,7 +1774,8 @@ function ReformersPageContent() {
                                     task: activeCoOp.taskName,
                                     duration: activeCoOp.initialDuration.toString(),
                                     coOpSessionId: activeCoOp.id,
-                                    forceRestart: "true"
+                                    forceRestart: "true",
+                                    autoStart: "true",
                                 });
                                 window.location.href = `/timer?${params.toString()}`;
                             }}
@@ -1869,7 +1871,8 @@ function ReformersPageContent() {
                                                     task: s.taskName,
                                                     duration: s.duration.toString(),
                                                     coOpSessionId: s.coOpSessionId,
-                                                    forceRestart: "true"
+                                                    forceRestart: "true",
+                                                    autoStart: "true"
                                                 });
                                                 window.location.href = `/timer?${params.toString()}`;
                                             } else {
@@ -1879,7 +1882,8 @@ function ReformersPageContent() {
                                                     expectedEndTime: s.expectedEndTime ? s.expectedEndTime.toString() : "",
                                                     category: s.category || "Co-op Session",
                                                     color: s.color || "#10b981",
-                                                    forceRestart: "true"
+                                                    forceRestart: "true",
+                                                    autoStart: "true"
                                                 });
                                                 window.location.href = `/timer?${params.toString()}`;
                                             }
@@ -2005,7 +2009,9 @@ function ReformersPageContent() {
                                                                                         const params = new URLSearchParams({
                                                                                             task: s.taskName,
                                                                                             duration: s.initialDuration.toString(),
-                                                                                            coOpSessionId: msg.coOpSessionId
+                                                                                            coOpSessionId: msg.coOpSessionId,
+                                                                                            autoStart: "true",
+                                                                                            forceRestart: "true"
                                                                                         });
                                                                                         window.location.href = `/timer?${params.toString()}`;
                                                                                     }

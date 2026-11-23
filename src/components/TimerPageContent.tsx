@@ -66,6 +66,7 @@ export default function TimerPageContent() {
 
   return (
     <TimerDisplay
+      key={`${taskName}-${duration}-${expectedEndTime || ''}-${forceRestart ? 'fr' : ''}`}
       taskName={taskName!}
       taskId={taskId}
       initialDuration={duration!}

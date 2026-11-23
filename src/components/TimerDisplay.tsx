@@ -847,6 +847,21 @@ export default function TimerDisplay({ taskName: rawTaskName, initialDuration, r
         expectedEndTimeRef.current = Date.now() + resetSeconds * 1000;
         setIsPaused(false);
         updateTimer({ isPaused: false, expectedEndTime: expectedEndTimeRef.current }, resetSeconds);
+      } else if (detail.action === 'TIMER_START') {
+        const durationSecs = detail.durationSecs || Math.round((detail.durationMins || effectiveDuration) * 60);
+        const computedEnd = detail.expectedEndTime || (Date.now() + durationSecs * 1000);
+        timeRemainingRef.current = durationSecs;
+        setTimeRemaining(durationSecs);
+        expectedEndTimeRef.current = computedEnd;
+        setIsPaused(false);
+        setIsFinished(false);
+        updateTimer({
+          taskName: detail.taskName || taskName,
+          category: detail.category || category,
+          isPaused: false,
+          expectedEndTime: computedEnd,
+        }, durationSecs);
+        showCompletionNotification(true);
       } else if (detail.action === 'TIMER_SET_INTERVAL') {
         const intervalMins = detail.intervalMinutes !== undefined ? detail.intervalMinutes : (detail.durationMinutes || 10);
         setFocusInterval(intervalMins);
@@ -863,7 +878,7 @@ export default function TimerDisplay({ taskName: rawTaskName, initialDuration, r
 
     window.addEventListener('slake-timer-voice-action', handleVoiceTimerAction);
     return () => window.removeEventListener('slake-timer-voice-action', handleVoiceTimerAction);
-  }, [togglePause, handleEndEarly, handleSkipTask, handleSaveTask, effectiveDuration, updateTimer, setFocusInterval, setContextFocusInterval, toast]);
+  }, [togglePause, handleEndEarly, handleSkipTask, handleSaveTask, effectiveDuration, updateTimer, setFocusInterval, setContextFocusInterval, toast, showCompletionNotification, taskName, category]);
 
 
   // Subsystem: Continuous Real-Time Firestore Task Heartbeat (every 30s + visibilitychange + unload)
@@ -1179,7 +1194,9 @@ export default function TimerDisplay({ taskName: rawTaskName, initialDuration, r
                   const parsedSec = Math.round(parseFloat(secondsParam));
                   if (parsedSec > 0) {
                     initialRemainingSeconds = parsedSec;
-                    shouldStartPaused = true;
+                    if (urlParams.get('isPaused') === 'true' || urlParams.get('resume') === 'true') {
+                      shouldStartPaused = true;
+                    }
                   }
                 }
               }
@@ -1203,6 +1220,15 @@ export default function TimerDisplay({ taskName: rawTaskName, initialDuration, r
 
               if (autoStart) {
                 shouldStartPaused = false;
+              } else if (expectedEndTime && expectedEndTime > Date.now()) {
+                if (typeof window !== 'undefined') {
+                  const urlParams = new URLSearchParams(window.location.search);
+                  if (urlParams.get('isPaused') !== 'true') {
+                    shouldStartPaused = false;
+                  }
+                } else {
+                  shouldStartPaused = false;
+                }
               }
 
               const computedEndTime = (expectedEndTime && expectedEndTime > Date.now())
@@ -1336,7 +1362,7 @@ export default function TimerDisplay({ taskName: rawTaskName, initialDuration, r
             console.error("Timer initialization failed:", e);
             setSyncComplete(true); // Allow UI to show even if recovery happened
         }
-    }, [taskName, effectiveDuration, category, color, startTimer, isInitialized, expectedEndTime, resolvedCoOpSessionId, forceRestart]);
+    }, [taskName, effectiveDuration, category, color, startTimer, isInitialized, expectedEndTime, resolvedCoOpSessionId, forceRestart, autoStart]);
 
     // CO-OP SYNC ENGINE
     useEffect(() => {

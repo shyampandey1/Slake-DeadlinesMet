@@ -375,6 +375,22 @@ export function VoiceProvider({ children, onActionComplete, onStateChange }: Voi
             params.set('category', category);
             params.set('expectedEndTime', expectedEndTime.toString());
             params.set('forceRestart', 'true');
+            params.set('autoStart', 'true');
+
+            if (typeof window !== 'undefined') {
+              window.dispatchEvent(
+                new CustomEvent('slake-timer-voice-action', {
+                  detail: {
+                    action: 'TIMER_START',
+                    taskName,
+                    durationMins,
+                    durationSecs,
+                    category,
+                    expectedEndTime,
+                  },
+                })
+              );
+            }
 
             routerRef.current.push(`/timer?${params.toString()}`);
 
