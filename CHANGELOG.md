@@ -2,6 +2,22 @@
 
 All notable changes to the DeadlinesMet (Slake) ecosystem will be documented in this file.
 
+## [2.8.0] - 2026-11-26
+
+### Hybrid Rust/WASM Semantic Engine, Web Worker AI & Storage Optimization
+- **Rust/WASM Semantic Compute Crate (`crates/dm-semantic-wasm`, `wasmSemantic.ts`):**
+  - Built a 49 KB Rust WebAssembly module (`public/wasm/dm_semantic_wasm_bg.wasm`) implementing `compute_deterministic_vector`, `batch_cosine_similarity`, `cosine_similarity`, `levenshtein_distance`, and `dice_coefficient` with verified Rust unit tests and seamless TypeScript fallbacks.
+  - Wired contiguous `Float32Array` batch vector scoring into `semanticGate.ts`, `logVectorStore.ts`, and `voiceCommandDictionary.ts` for zero-GC intent search and log retrieval.
+- **Dedicated Web Worker for `EmbeddingGemma` (`src/workers/embedder.worker.ts`, `clientEmbedder.ts`):**
+  - Offloaded `@huggingface/transformers` (`google/embeddinggemma-300m` WebGPU `q8` + `Xenova/all-MiniLM-L6-v2` WASM fallback) off the main React UI thread using transferable `Float32Array` buffers.
+- **Instant Agent DM Prewarm & Timer Auto-Start (`useVoiceController.tsx`, `VoiceInput.tsx`, `AgentDM.tsx`, `TimerDisplay.tsx`):**
+  - Added idle-time background preloading after mount (`warmupSemanticGate`), real-time warming state badges/tooltips, <1ms deterministic fast-path evaluation while warming, and immediate timer start when triggered from Agent DM or TaskForm.
+- **Vercel Storage, Bundle & Dependency Optimization (`next.config.mjs`, `package.json`, `iconMap.ts`, `.vercelignore`):**
+  - Replaced `import { icons }` in `routine/page.tsx` and `lucide-react/dynamicIconImports` in `carousel.tsx`/`Icon.tsx` with tree-shaken `TASK_ICON_MAP` (`src/lib/iconMap.ts`), eliminating 1,444 Lucide SSR chunks and cutting `/` (`118 kB` -> `61.8 kB`) and `/routine` (`213 kB` -> `91.9 kB`).
+  - Added `outputFileTracingExcludes['/**']` in `next.config.mjs` (reducing `/` `.nft.json` from `11.78 MB` / `1,701` files to `2.95 MB` / `138` files), stubbed `onnxruntime-node` (`548 MB`) and `sharp` via `packages/noop`, removed unused dependencies (`vercel`, `sharp`, `@radix-ui/react-collapsible`, `@radix-ui/react-menubar`), added `.vercelignore`, and deleted stale starter/dump/dead files (`node_modules` `1.6 GB` -> `990 MB`).
+- **Offline Notifications & UX Alignment (`AuthWrapper.tsx`, `HamburgerMenu.tsx`):**
+  - Added visual alert payloads to FCM push, 12h AM/PM cron parsing, location permission prompting, and updated in-app **What's New** to `v3.0`.
+
 ## [2.7.3] - 2026-11-14
 
 ### Fixed Closed-App Offline Notifications & Cron Delivery

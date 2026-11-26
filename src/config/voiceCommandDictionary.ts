@@ -1,4 +1,5 @@
 import { VoiceIntentAction, VoiceCategory, VoiceRoute, JEV_VOICE_DATASET, JevVoiceRecord } from '@/types/voice';
+import { wasmLevenshteinDistance, wasmDiceCoefficient } from '@/lib/wasmSemantic';
 
 export interface CommandDefinition {
   action: VoiceIntentAction;
@@ -1223,6 +1224,9 @@ export function matchLocalVoiceCommand(transcript: string): import('@/types/voic
  * Computes Levenshtein edit distance between two strings.
  */
 export function computeLevenshteinDistance(a: string, b: string): number {
+  const wasmDist = wasmLevenshteinDistance(a, b);
+  if (wasmDist !== null) return wasmDist;
+
   const m = a.length, n = b.length;
   if (m === 0) return n;
   if (n === 0) return m;
@@ -1242,6 +1246,9 @@ export function computeLevenshteinDistance(a: string, b: string): number {
  * Computes character bigram Sørensen-Dice coefficient in [0, 1] for spelling error resilience.
  */
 export function computeDiceCoefficient(str1: string, str2: string): number {
+  const wasmDice = wasmDiceCoefficient(str1, str2);
+  if (wasmDice !== null) return wasmDice;
+
   const clean1 = str1.toLowerCase().replace(/[^a-z0-9]/g, '');
   const clean2 = str2.toLowerCase().replace(/[^a-z0-9]/g, '');
   if (!clean1 || !clean2) return 0;

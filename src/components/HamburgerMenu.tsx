@@ -31,6 +31,16 @@ import { Menu, User, BookText, ClipboardList, Calendar, Settings, Sparkles, Info
 
 const changelog = [
   {
+      version: "v3.0",
+      date: "Nov 26",
+      features: [
+        { name: "Hybrid Rust/WASM Semantic Engine & Web Worker AI", description: "Compiled a 49 KB Rust WebAssembly compute engine (dm-semantic-wasm) for zero-GC batch vector scoring and fuzzy matching, and offloaded EmbeddingGemma-300M into a dedicated Web Worker for 60fps UI fluidity.", icon: "zap" },
+        { name: "Instant Agent DM Prewarm & Live Feedback", description: "Preloads EmbeddingGemma during idle mount with real-time warming indicators and <1ms deterministic intent fallback so voice commands and task starts respond immediately.", icon: "brain-circuit" },
+        { name: "2x Faster Loading & Slimmer Bundles", description: "Tree-shook Lucide icon chunks, eliminated 1,444 SSR icon files, and pruned unused assets to cut initial route bundles by ~50%.", icon: "layers" },
+        { name: "Closed-App Routine Push & Exact Resume Intervals", description: "Added background Web Push notifications for upcoming circadian tasks and timer completions, plus exact paused-interval resume support.", icon: "trophy" },
+      ]
+  },
+  {
       version: "v2.5",
       date: "Day 12",
       features: [
