@@ -9,7 +9,7 @@ import { Separator } from "@/components/ui/separator";
 import { useProfile, professions, Profession } from "@/hooks/useProfile";
 import { useAuth } from "@/hooks/useAuth";
 import { useRoutineStore } from "@/hooks/useRoutineStore";
-import { icons } from "lucide-react"; 
+import { getTaskIcon } from "@/lib/iconMap";
 import { cn } from '@/lib/utils';
 import { Accordion, AccordionContent, AccordionItem, AccordionTrigger } from '@/components/ui/accordion';
 import { Skeleton } from '@/components/ui/skeleton';
@@ -84,10 +84,9 @@ import { exportRoutineToDMFile, shareRoutineToCommunity } from '@/lib/dmFileHand
 import { toast } from '@/hooks/use-toast';
 import { DMRoutineAuthor, DMRoutineFileFormat, CustomRoutineProfile } from '@/types/routineTuner';
 
-// Corrected Icon component
+// Tree-shaken Icon component via shared TASK_ICON_MAP
 const Icon = ({ name, ...props }: { name?: string; [key: string]: any }) => {
-  if (!name) return <Sparkles {...props} />;
-  const LucideIcon = icons[name as keyof typeof icons] || Sparkles;
+  const LucideIcon = getTaskIcon(name, Sparkles);
   return React.createElement(LucideIcon, props);
 };
 

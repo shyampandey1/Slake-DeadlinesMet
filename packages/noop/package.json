@@ -1,0 +1,6 @@
+{
+  "name": "onnxruntime-node",
+  "version": "1.30.0",
+  "description": "No-op stub overriding unused onnxruntime-node (client uses WebGPU/onnxruntime-web only)",
+  "main": "index.js"
+}

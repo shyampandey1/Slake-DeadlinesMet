@@ -1,0 +1,18 @@
+# Build & local caches
+node_modules
+.next
+out
+*.tsbuildinfo
+
+# Rust crate build cache (~170 MB) & source (precompiled binary lives in public/wasm)
+crates
+
+# Non-Vercel tooling, CI, docs & logs
+.git
+.github
+.idx
+.vscode
+workers
+docs
+scratch
+*.log
