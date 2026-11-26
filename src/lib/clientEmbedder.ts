@@ -1,5 +1,11 @@
 "use client";
 
+import {
+  initWasmSemanticEngine,
+  wasmBatchCosineSimilarity,
+  wasmComputeDeterministicVector,
+} from './wasmSemantic';
+
 export type EmbeddingVector = number[];
 
 export type ModelLoadingStatus = 'idle' | 'loading' | 'ready' | 'fallback' | 'error';
@@ -14,6 +20,14 @@ class ClientEmbedderSingleton {
   private vectorCache = new Map<string, EmbeddingVector>();
   private status: ModelLoadingStatus = 'idle';
   private statusListeners: Set<(status: ModelLoadingStatus) => void> = new Set();
+  private worker: Worker | null = null;
+  private workerFailed = false;
+  private workerReqId = 0;
+  private pendingWorkerRequests = new Map<
+    number,
+    { resolve: (val: any) => void; reject: (err: any) => void }
+  >();
+  private workerPreloadPromise: Promise<any> | null = null;
 
   private constructor() {}
 
@@ -60,6 +74,67 @@ class ClientEmbedderSingleton {
     }
   }
 
+  private getOrCreateWorker(): Worker | null {
+    if (this.workerFailed || typeof window === 'undefined' || typeof Worker === 'undefined') {
+      return null;
+    }
+    if (this.worker) return this.worker;
+
+    try {
+      const worker = new Worker(
+        new URL('../workers/embedder.worker.ts', import.meta.url),
+        { type: 'module' }
+      );
+
+      worker.addEventListener('message', (event: MessageEvent) => {
+        const msg = event.data;
+        if (!msg || typeof msg !== 'object') return;
+
+        if (msg.type === 'STATUS') {
+          if (msg.backend) this.activeBackend = msg.backend;
+          if (msg.status) this.setStatus(msg.status);
+          return;
+        }
+
+        if (msg.type === 'PRELOAD_DONE' || msg.type === 'EMBED_RESULT') {
+          if (msg.backend) this.activeBackend = msg.backend;
+          const pending = this.pendingWorkerRequests.get(msg.id);
+          if (pending) {
+            this.pendingWorkerRequests.delete(msg.id);
+            pending.resolve(msg);
+          }
+        }
+      });
+
+      worker.addEventListener('error', (err) => {
+        console.warn('[ClientEmbedder] Web Worker error, falling back to main-thread embedder:', err);
+        this.workerFailed = true;
+        this.worker = null;
+        for (const [, pending] of this.pendingWorkerRequests) {
+          pending.resolve({ vector: null });
+        }
+        this.pendingWorkerRequests.clear();
+      });
+
+      this.worker = worker;
+      return worker;
+    } catch {
+      this.workerFailed = true;
+      return null;
+    }
+  }
+
+  private callWorker(type: 'PRELOAD' | 'EMBED', payload: Record<string, any> = {}): Promise<any> {
+    const worker = this.getOrCreateWorker();
+    if (!worker) return Promise.resolve(null);
+
+    const id = ++this.workerReqId;
+    return new Promise((resolve, reject) => {
+      this.pendingWorkerRequests.set(id, { resolve, reject });
+      worker.postMessage({ id, type, ...payload });
+    });
+  }
+
   private async hasWebGPU(): Promise<boolean> {
     if (typeof navigator === 'undefined' || !('gpu' in navigator)) {
       return false;
@@ -73,20 +148,28 @@ class ClientEmbedderSingleton {
   }
 
   /**
-   * Proactively warms up the model in background during browser idle time or immediately.
+   * Proactively warms up the Rust/WASM semantic engine and neural Web Worker
+   * in background during browser idle time or immediately.
    */
   public preload(priority: 'low' | 'high' = 'low'): Promise<any> {
     if (typeof window === 'undefined') return Promise.resolve(null);
+
+    initWasmSemanticEngine().catch(() => {});
+
     if (this.status === 'ready' || this.status === 'fallback') {
-      return Promise.resolve(this.extractorPromise);
+      return Promise.resolve(this.workerPreloadPromise || this.extractorPromise);
     }
-    if (this.extractorPromise) {
-      return this.extractorPromise;
-    }
+    if (this.workerPreloadPromise) return this.workerPreloadPromise;
+    if (this.extractorPromise) return this.extractorPromise;
 
     const run = () => {
       if (this.status === 'idle') {
         this.setStatus('loading');
+      }
+      const worker = this.getOrCreateWorker();
+      if (worker) {
+        this.workerPreloadPromise = this.callWorker('PRELOAD');
+        return this.workerPreloadPromise;
       }
       return this.getExtractor();
     };
@@ -224,6 +307,16 @@ class ClientEmbedderSingleton {
     }
 
     try {
+      const worker = this.getOrCreateWorker();
+      if (worker) {
+        const res = await this.callWorker('EMBED', { text: clean });
+        if (res && res.vector && res.vector.length > 0) {
+          const vec = Array.from(res.vector as Float32Array);
+          this.vectorCache.set(`${this.activeBackend}:${clean}`, vec);
+          return vec;
+        }
+      }
+
       const extractor = await this.getExtractor();
       if (extractor) {
         const output = await extractor(clean, { pooling: 'mean', normalize: true });
@@ -285,6 +378,51 @@ export function cosineSimilarity(vecA: ArrayLike<number>, vecB: ArrayLike<number
 }
 
 /**
+ * Batch-scores a query vector against a flattened row-major Float32Array matrix (N x dim).
+ * Uses the Rust/WASM `dm-semantic-wasm` engine when loaded, falling back to a tight Float32Array loop.
+ */
+export function batchCosineSimilarity(
+  query: ArrayLike<number>,
+  matrixFlat: Float32Array,
+  dim: number
+): Float32Array {
+  if (dim <= 0 || query.length < dim || matrixFlat.length < dim) {
+    return new Float32Array(0);
+  }
+
+  const queryF32 = query instanceof Float32Array ? query : Float32Array.from(query);
+  const wasmScores = wasmBatchCosineSimilarity(queryF32, matrixFlat, dim);
+  if (wasmScores) {
+    return wasmScores;
+  }
+
+  const count = Math.floor(matrixFlat.length / dim);
+  const scores = new Float32Array(count);
+
+  let qNormSq = 0;
+  for (let i = 0; i < dim; i++) {
+    qNormSq += queryF32[i] * queryF32[i];
+  }
+  const qNorm = Math.sqrt(qNormSq);
+  if (qNorm === 0) return scores;
+
+  for (let r = 0; r < count; r++) {
+    const offset = r * dim;
+    let dot = 0;
+    let rNormSq = 0;
+    for (let i = 0; i < dim; i++) {
+      const val = matrixFlat[offset + i];
+      dot += queryF32[i] * val;
+      rNormSq += val * val;
+    }
+    const denom = qNorm * Math.sqrt(rNormSq);
+    scores[r] = denom === 0 ? 0 : dot / denom;
+  }
+
+  return scores;
+}
+
+/**
  * Deterministic semantic concept & character n-gram projection used as zero-latency fallback
  * if WebGPU/WASM weights are unavailable or restricted by offline environment.
  */
@@ -306,6 +444,11 @@ const DOMAIN_CONCEPT_CLUSTERS: string[][] = [
 ];
 
 export function computeDeterministicSemanticVector(text: string): EmbeddingVector {
+  const wasmVec = wasmComputeDeterministicVector(text);
+  if (wasmVec && wasmVec.length === 128) {
+    return wasmVec;
+  }
+
   const dim = 128;
   const vec = new Array<number>(dim).fill(0);
   const tokens = text

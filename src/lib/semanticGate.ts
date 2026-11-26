@@ -3,6 +3,7 @@
 import {
   embedText,
   cosineSimilarity,
+  batchCosineSimilarity,
   computeDeterministicSemanticVector,
   EmbeddingVector,
   clientEmbedder,
@@ -229,6 +230,33 @@ function computeLexicalOverlap(queryTokens: string[], targetTokens: string[]): n
   return computeFuzzyTokenAlignment(queryTokens, targetTokens);
 }
 
+let cachedAnchorDetFlat: Float32Array | null = null;
+let cachedExemplarDetFlat: Float32Array | null = null;
+
+function getAnchorDetMatrix(anchors: CachedAnchor[]): Float32Array {
+  if (cachedAnchorDetFlat && cachedAnchorDetFlat.length === anchors.length * 128) {
+    return cachedAnchorDetFlat;
+  }
+  const flat = new Float32Array(anchors.length * 128);
+  for (let i = 0; i < anchors.length; i++) {
+    flat.set(anchors[i].deterministicVector, i * 128);
+  }
+  cachedAnchorDetFlat = flat;
+  return flat;
+}
+
+function getExemplarDetMatrix(exemplars: IndexedIntentExemplar[]): Float32Array {
+  if (cachedExemplarDetFlat && cachedExemplarDetFlat.length === exemplars.length * 128) {
+    return cachedExemplarDetFlat;
+  }
+  const flat = new Float32Array(exemplars.length * 128);
+  for (let i = 0; i < exemplars.length; i++) {
+    flat.set(exemplars[i].deterministicVector, i * 128);
+  }
+  cachedExemplarDetFlat = flat;
+  return flat;
+}
+
 /**
  * Synchronously builds deterministic concept vector anchors for instant zero-latency initialization (<1ms).
  */
@@ -435,12 +463,19 @@ export async function evaluateSemanticGate(
   let bestDomain: Exclude<SemanticDomain, 'OUT_OF_DOMAIN'> = 'TIMER';
   let bestPhrase: string | null = null;
 
-  for (const anchor of anchors) {
+  const anchorDetScores = batchCosineSimilarity(
+    queryDetVector,
+    getAnchorDetMatrix(anchors),
+    128
+  );
+
+  for (let i = 0; i < anchors.length; i++) {
+    const anchor = anchors[i];
     let sim = 0;
     if (queryVector.length > 0 && queryVector.length === anchor.vector.length) {
       sim = cosineSimilarity(queryVector, anchor.vector);
     }
-    const detSim = cosineSimilarity(queryDetVector, anchor.deterministicVector);
+    const detSim = anchorDetScores[i] ?? cosineSimilarity(queryDetVector, anchor.deterministicVector);
     const effectiveSim = Math.max(sim, detSim);
 
     if (effectiveSim > maxSimilarity) {
@@ -458,7 +493,14 @@ export async function evaluateSemanticGate(
     extracted.durationSeconds !== undefined || extracted.durationMinutes !== undefined;
   const isImperativeStart = /^(?:drink|make|do|start|begin|take|perform|set|have|get|let'?s)\b/i.test(clean);
 
-  for (const ex of exemplars) {
+  const exemplarDetScores = batchCosineSimilarity(
+    queryDetVector,
+    getExemplarDetMatrix(exemplars),
+    128
+  );
+
+  for (let i = 0; i < exemplars.length; i++) {
+    const ex = exemplars[i];
     // Prevent quick-log past-tense habits from hijacking imperative start commands
     if (ex.intent === 'TASK_LOG_QUICK' && (hasExplicitDuration || isImperativeStart)) {
       continue;
@@ -468,7 +510,7 @@ export async function evaluateSemanticGate(
     if (queryVector.length > 0 && queryVector.length === ex.vector.length) {
       neuralSim = cosineSimilarity(queryVector, ex.vector);
     }
-    const detSim = cosineSimilarity(queryDetVector, ex.deterministicVector);
+    const detSim = exemplarDetScores[i] ?? cosineSimilarity(queryDetVector, ex.deterministicVector);
     const lexSim = computeLexicalOverlap(queryTokens, ex.tokens);
 
     // Hybrid EmbeddingGemma score combining neural cosine similarity, deterministic concept projection, and lexical overlap
@@ -596,13 +638,20 @@ export async function searchCommandsAndTasksWithEmbeddingGemma(
 
   const resultsByKey = new Map<string, SemanticSearchMatch>();
 
-  // 1. Score canonical intents
-  for (const ex of exemplars) {
+  // 1. Score canonical intents (batch-scored via Rust/WASM flat Float32Array when available)
+  const exemplarDetScores = batchCosineSimilarity(
+    queryDetVector,
+    getExemplarDetMatrix(exemplars),
+    128
+  );
+
+  for (let i = 0; i < exemplars.length; i++) {
+    const ex = exemplars[i];
     let neuralSim = 0;
     if (queryVector.length > 0 && queryVector.length === ex.vector.length) {
       neuralSim = cosineSimilarity(queryVector, ex.vector);
     }
-    const detSim = cosineSimilarity(queryDetVector, ex.deterministicVector);
+    const detSim = exemplarDetScores[i] ?? cosineSimilarity(queryDetVector, ex.deterministicVector);
     const lexSim = computeLexicalOverlap(queryTokens, ex.tokens);
     const similarity = Math.max(
       neuralSim * 0.72 + lexSim * 0.28,

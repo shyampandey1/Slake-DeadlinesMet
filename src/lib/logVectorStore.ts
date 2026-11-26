@@ -1,6 +1,6 @@
 "use client";
 
-import { computeClientEmbedding, cosineSimilarity } from './clientEmbedder';
+import { batchCosineSimilarity, computeClientEmbedding, cosineSimilarity } from './clientEmbedder';
 import type { Task } from '@/types';
 
 export interface VectorLogRecord {
@@ -175,20 +175,46 @@ export async function searchLogsByVector(
       req.onerror = () => reject(req.error);
     });
 
+    const validRecords = allRecords.filter((r) => r.vector && r.vector.length > 0);
+    if (validRecords.length === 0) return [];
+
+    const dim = queryVector.length;
+    const allSameDim = validRecords.every((r) => r.vector.length === dim);
+
     const scored: SearchResultLogRecord[] = [];
-    for (const record of allRecords) {
-      if (!record.vector || record.vector.length === 0) continue;
-      const sim = cosineSimilarity(queryVector, record.vector);
-      scored.push({
-        id: record.id,
-        timestamp: record.timestamp,
-        category: record.category,
-        title: record.title,
-        notes: record.notes,
-        duration: record.duration,
-        coins: record.coins,
-        similarity: Number(sim.toFixed(3)),
-      });
+    if (allSameDim) {
+      const matrixFlat = new Float32Array(validRecords.length * dim);
+      for (let i = 0; i < validRecords.length; i++) {
+        matrixFlat.set(validRecords[i].vector, i * dim);
+      }
+      const sims = batchCosineSimilarity(queryVector, matrixFlat, dim);
+      for (let i = 0; i < validRecords.length; i++) {
+        const record = validRecords[i];
+        scored.push({
+          id: record.id,
+          timestamp: record.timestamp,
+          category: record.category,
+          title: record.title,
+          notes: record.notes,
+          duration: record.duration,
+          coins: record.coins,
+          similarity: Number((sims[i] || 0).toFixed(3)),
+        });
+      }
+    } else {
+      for (const record of validRecords) {
+        const sim = cosineSimilarity(queryVector, record.vector);
+        scored.push({
+          id: record.id,
+          timestamp: record.timestamp,
+          category: record.category,
+          title: record.title,
+          notes: record.notes,
+          duration: record.duration,
+          coins: record.coins,
+          similarity: Number(sim.toFixed(3)),
+        });
+      }
     }
 
     return scored.sort((a, b) => b.similarity - a.similarity).slice(0, topK);

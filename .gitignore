@@ -46,3 +46,6 @@ env
 firebase-debug.log
 firestore-debug.log
 .firebase/
+
+# rust build artifacts
+crates/**/target/
