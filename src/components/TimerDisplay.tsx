@@ -226,8 +226,17 @@ export default function TimerDisplay({ taskName: rawTaskName, initialDuration, r
     return routine.sort((a, b) => (a.order || 0) - (b.order || 0));
   }, [presetTasks]);
 
-  // Task-Specific Environment Detection
-  const isHydrationTask = taskCategory === "Hydration" || taskName.toLowerCase().includes("water") || taskName.toLowerCase().includes("drink") || taskName.toLowerCase().includes("hydrate");
+  // Task-Specific Environment Detection (matches any water/hydration task or category)
+  const isHydrationTask = (() => {
+    const combinedName = `${taskName || ''} ${rawTaskName || ''}`.toLowerCase();
+    const combinedCategory = `${taskCategory || ''} ${category || ''}`.toLowerCase();
+    if (combinedCategory.includes("hydrat") || combinedCategory.includes("water")) {
+      return true;
+    }
+    return /\b(water|galss|glass|hydrat\w*|drink\w*|fluid\w*|aqua|h2o|sip\w*|electrolyte\w*|thirst\w*)\b/i.test(
+      combinedName
+    );
+  })();
   // isBreathingTask is defined at the top of the function
   const isEyeExerciseTask = taskCategory === "Eye Care" || taskName.toLowerCase().includes("eye") || taskName.toLowerCase().includes("gaze") || taskName.toLowerCase().includes("vision");
 
@@ -1751,7 +1760,7 @@ export default function TimerDisplay({ taskName: rawTaskName, initialDuration, r
           <VoiceInput />
         </div>
       </div>
-      <div className="flex-1 flex w-full max-w-4xl flex-col items-center justify-center text-center py-2 sm:py-6">
+      <div className="relative z-10 flex-1 flex w-full max-w-4xl flex-col items-center justify-center text-center py-2 sm:py-6">
         <h2 className="mb-2 text-sm sm:text-xl font-medium tracking-wide text-foreground/80 uppercase tracking-[0.2em] opacity-50"
             style={{ textShadow: isContinuousFlashing ? '0 2px 10px rgba(0,0,0,0.6)' : undefined }}>
           {category || 'Focus Session'}

@@ -15,8 +15,10 @@ All notable changes to the DeadlinesMet (Slake) ecosystem will be documented in 
 - **Vercel Storage, Bundle & Dependency Optimization (`next.config.mjs`, `package.json`, `iconMap.ts`, `.vercelignore`):**
   - Replaced `import { icons }` in `routine/page.tsx` and `lucide-react/dynamicIconImports` in `carousel.tsx`/`Icon.tsx` with tree-shaken `TASK_ICON_MAP` (`src/lib/iconMap.ts`), eliminating 1,444 Lucide SSR chunks and cutting `/` (`118 kB` -> `61.8 kB`) and `/routine` (`213 kB` -> `91.9 kB`).
   - Added `outputFileTracingExcludes['/**']` in `next.config.mjs` (reducing `/` `.nft.json` from `11.78 MB` / `1,701` files to `2.95 MB` / `138` files), stubbed `onnxruntime-node` (`548 MB`) and `sharp` via `packages/noop`, removed unused dependencies (`vercel`, `sharp`, `@radix-ui/react-collapsible`, `@radix-ui/react-menubar`), added `.vercelignore`, and deleted stale starter/dump/dead files (`node_modules` `1.6 GB` -> `990 MB`).
-- **Offline Notifications & UX Alignment (`AuthWrapper.tsx`, `HamburgerMenu.tsx`):**
+- **Offline Notifications, Hydration Visuals & Instant Navigation (`AuthWrapper.tsx`, `HamburgerMenu.tsx`, `FloatingTimer.tsx`, `HydrationBackground.tsx`):**
   - Added visual alert payloads to FCM push, 12h AM/PM cron parsing, location permission prompting, and updated in-app **What's New** to `v3.0`.
+  - Standardized water wave animation (`HydrationBackground.tsx` + `TimerDisplay.tsx`) across all water/hydration task names and categories with an immediate visible baseline fill (`24%`–`95%`) above background layers.
+  - Added eager startup model/DB/route prefetching (`useVoiceController.tsx`) and immediate click-to-navigate loading indicators (`FloatingTimer.tsx`, `HamburgerMenu.tsx`, `BottomNav.tsx`, `PageTransitionWrapper.tsx`).
 
 ## [2.7.3] - 2026-11-14
 

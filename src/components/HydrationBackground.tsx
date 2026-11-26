@@ -40,17 +40,18 @@ export default function HydrationBackground({ progress }: HydrationBackgroundPro
 
       ctx.clearRect(0, 0, canvas.width, canvas.height);
 
-      // Water height based on progress (100% is top/full, 0% is bottom/empty)
+      // Keep at least a 24% baseline wave height visible at t=0, rising smoothly to 95% at 100%
       const cleanProgress = Math.max(0, Math.min(100, progressRef.current));
-      const targetY = canvas.height * (1 - cleanProgress / 100);
+      const visualFill = 24 + (cleanProgress / 100) * 71;
+      const targetY = canvas.height * (1 - visualFill / 100);
 
       if (currentY === null) {
         currentY = targetY;
       } else {
-        currentY += (targetY - currentY) * 0.04;
+        currentY += (targetY - currentY) * 0.06;
       }
 
-      // Draw two overlapping wave layers
+      // Draw two overlapping fluid wave layers
       const drawWave = (waveOffset: number, amplitude: number, frequency: number, color: string) => {
         ctx.beginPath();
         ctx.fillStyle = color;
@@ -66,10 +67,10 @@ export default function HydrationBackground({ progress }: HydrationBackgroundPro
         ctx.fill();
       };
 
-      drawWave(offset * 0.7, 18, 0.004, "rgba(29, 78, 216, 0.28)");
-      drawWave(-offset, 24, 0.006, "rgba(56, 189, 248, 0.22)");
+      drawWave(offset * 0.7, 18, 0.004, "rgba(29, 78, 216, 0.34)");
+      drawWave(-offset, 24, 0.006, "rgba(56, 189, 248, 0.26)");
 
-      offset += 0.025;
+      offset += 0.03;
       animationId = requestAnimationFrame(render);
     };
 
@@ -82,11 +83,11 @@ export default function HydrationBackground({ progress }: HydrationBackgroundPro
   }, []);
 
   return (
-    <div className="absolute inset-0 w-full h-full pointer-events-none z-0 overflow-hidden">
+    <div className="fixed inset-0 w-full h-full pointer-events-none z-[1] overflow-hidden">
       {/* Dynamic Ambient Fluid Waves */}
       <canvas
         ref={canvasRef}
-        className="absolute inset-0 w-full h-full pointer-events-none z-0 transition-opacity duration-1000"
+        className="w-full h-full pointer-events-none transition-opacity duration-500"
       />
     </div>
   );

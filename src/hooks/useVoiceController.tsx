@@ -35,6 +35,7 @@ import {
   onEmbedderStatusChange,
   type ModelLoadingStatus,
 } from '@/lib/clientEmbedder';
+import { openLogVectorDB } from '@/lib/logVectorStore';
 
 export interface VoiceContextValue {
   // Visibility / HUD toggle state
@@ -165,15 +166,20 @@ export function VoiceProvider({ children, onActionComplete, onStateChange }: Voi
       setModelStatus(newStatus);
     });
 
-    // Proactively warmup deterministic indexes and preload EmbeddingGemma non-blockingly right after mount
-    const timer = setTimeout(() => {
-      warmupSemanticGate();
-      preloadEmbedder('low').catch(() => {});
-    }, 600);
+    // Proactively load Rust/WASM engine, Web Worker EmbeddingGemma, IndexedDB vector store, and core routes right after mount
+    warmupSemanticGate();
+    preloadEmbedder('high').catch(() => {});
+    openLogVectorDB().catch(() => {});
+
+    const coreRoutes = ['/timer', '/history', '/logbook', '/routine', '/reformers', '/settings'];
+    coreRoutes.forEach((route) => {
+      try {
+        routerRef.current?.prefetch(route);
+      } catch {}
+    });
 
     return () => {
       unsub();
-      clearTimeout(timer);
     };
   }, []);
 

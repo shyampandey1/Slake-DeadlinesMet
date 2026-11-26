@@ -3,14 +3,27 @@
 import React, { useState, useEffect, useRef } from "react";
 import { useActiveTimer } from "@/hooks/useActiveTimer";
 import { usePathname, useRouter } from "next/navigation";
-import { Play, Pause, X, GripVertical } from "lucide-react";
+import { Play, Pause, X, GripVertical, Loader2 } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { triggerNavigationProgress } from "./PageTransitionWrapper";
 
 export default function FloatingTimer() {
   const { activeTimer, updateTimer, clearTimer } = useActiveTimer();
   const pathname = usePathname();
   const router = useRouter();
   const [timeRemaining, setTimeRemaining] = useState(0);
+  const [isOpening, setIsOpening] = useState(false);
+
+  // Prefetch /timer route on mount when floating timer appears and reset opening indicator on arrival
+  useEffect(() => {
+    if (pathname?.startsWith("/timer")) {
+      setIsOpening(false);
+    } else if (activeTimer) {
+      try {
+        router.prefetch("/timer");
+      } catch {}
+    }
+  }, [pathname, activeTimer, router]);
 
   // Position state for reliable dragging without library constraints
   const [position, setPosition] = useState<{ x: number; y: number } | null>(null);
@@ -156,6 +169,9 @@ export default function FloatingTimer() {
       return;
     }
 
+    setIsOpening(true);
+    triggerNavigationProgress();
+
     const params = new URLSearchParams({
       task: activeTimer.taskName,
       duration: activeTimer.initialDuration.toString(),
@@ -219,13 +235,19 @@ export default function FloatingTimer() {
       {/* Active Breathing Pulse indicator & Task Title */}
       <div className="flex items-center gap-2.5 min-w-0 flex-1 pointer-events-none">
         <div className="relative flex items-center justify-center shrink-0">
-          <span className="absolute inline-flex h-2.5 w-2.5 rounded-full bg-primary opacity-75 animate-ping" />
-          <span className="relative inline-flex rounded-full h-2 w-2 bg-primary" />
+          {isOpening ? (
+            <Loader2 className="h-3.5 w-3.5 animate-spin text-primary" />
+          ) : (
+            <>
+              <span className="absolute inline-flex h-2.5 w-2.5 rounded-full bg-primary opacity-75 animate-ping" />
+              <span className="relative inline-flex rounded-full h-2 w-2 bg-primary" />
+            </>
+          )}
         </div>
 
         <div className="flex flex-col min-w-0">
           <span className="text-[9px] font-black uppercase tracking-widest text-primary/90 leading-none mb-0.5">
-            Active Focus
+            {isOpening ? "Opening Timer..." : "Active Focus"}
           </span>
           <span className="text-xs font-bold truncate max-w-[120px] sm:max-w-[180px] text-white/95">
             {activeTimer.taskName}

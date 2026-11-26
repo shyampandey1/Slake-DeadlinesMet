@@ -1,7 +1,7 @@
 
 "use client";
 
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import {
   Sheet,
   SheetContent,
@@ -27,7 +27,8 @@ import { ScrollArea } from "./ui/scroll-area";
 import { useTheme } from "@/hooks/useTheme";
 import { Badge } from "./ui/badge";
 import { cn } from "@/lib/utils";
-import { Menu, User, BookText, ClipboardList, Calendar, Settings, Sparkles, Info, LogOut, X, Layers, Zap, StickyNote, Users2, Cloud, Palette, Bug, Sun, PieChart, Trophy, HeartPulse, BrainCircuit, Camera } from 'lucide-react';
+import { triggerNavigationProgress } from "./PageTransitionWrapper";
+import { Menu, User, BookText, ClipboardList, Calendar, Settings, Sparkles, Info, LogOut, X, Layers, Zap, StickyNote, Users2, Cloud, Palette, Bug, Sun, PieChart, Trophy, HeartPulse, BrainCircuit, Camera, Loader2 } from 'lucide-react';
 
 const changelog = [
   {
@@ -179,6 +180,19 @@ export default function HamburgerMenu({ white = false }: { white?: boolean }) {
   const router = useRouter();
   const [isChangelogOpen, setIsChangelogOpen] = useState(false);
   const [isMenuOpen, setIsMenuOpen] = useState(false);
+  const [navigatingTo, setNavigatingTo] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (isMenuOpen) {
+      ['/history', '/logbook', '/routine', '/calendar', '/settings', '/reformers', '/about'].forEach((p) => {
+        try {
+          router.prefetch(p);
+        } catch {}
+      });
+    } else {
+      setNavigatingTo(null);
+    }
+  }, [isMenuOpen, router]);
 
   const handleLogout = async () => {
     try {
@@ -191,8 +205,13 @@ export default function HamburgerMenu({ white = false }: { white?: boolean }) {
   };
   
   const navigateTo = (path: string) => {
+    setNavigatingTo(path);
+    triggerNavigationProgress();
     router.push(path);
-    setIsMenuOpen(false);
+    setTimeout(() => {
+      setIsMenuOpen(false);
+      setNavigatingTo(null);
+    }, 120);
   }
 
   const openChangelog = () => {
@@ -245,18 +264,22 @@ export default function HamburgerMenu({ white = false }: { white?: boolean }) {
                 <Button variant="ghost" onClick={() => navigateTo('/history')} className="w-full justify-start gap-2">
                     <BookText className="h-5 w-5" />
                     <span>Task Log Book</span>
+                    {navigatingTo === '/history' && <Loader2 className="h-4 w-4 ml-auto animate-spin text-primary" />}
                 </Button>
                 <Button variant="ghost" onClick={() => navigateTo('/routine')} className="w-full justify-start gap-2">
                     <ClipboardList className="h-5 w-5" />
                     <span>Customize Routine</span>
+                    {navigatingTo === '/routine' && <Loader2 className="h-4 w-4 ml-auto animate-spin text-primary" />}
                 </Button>
                 <Button variant="ghost" onClick={() => navigateTo('/calendar')} className="w-full justify-start gap-2">
                     <Calendar className="h-5 w-5" />
                     <span>Event Calendar</span>
+                    {navigatingTo === '/calendar' && <Loader2 className="h-4 w-4 ml-auto animate-spin text-primary" />}
                 </Button>
                 <Button variant="ghost" onClick={() => navigateTo('/settings')} className="w-full justify-start gap-2">
                     <Settings className="h-5 w-5" />
                     <span>Settings</span>
+                    {navigatingTo === '/settings' && <Loader2 className="h-4 w-4 ml-auto animate-spin text-primary" />}
                 </Button>
                 <Button variant="ghost" onClick={openChangelog} className="w-full justify-start gap-2">
                   <Sparkles className="h-5 w-5" />

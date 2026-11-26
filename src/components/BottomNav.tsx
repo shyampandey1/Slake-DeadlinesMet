@@ -1,12 +1,13 @@
-
 "use client";
 
+import React, { useEffect, useState } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { BookText, Home, ClipboardList, Settings, Trophy, LucideIcon, Globe2 } from "lucide-react";
+import { Home, ClipboardList, Settings, LucideIcon, Globe2 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { useAuth } from "@/hooks/useAuth";
 import { useTimerUI } from "@/hooks/useTimerUI";
+import { triggerNavigationProgress } from "./PageTransitionWrapper";
 
 const navItems: { href: string; label: string; icon: LucideIcon }[] = [
   { href: "/", label: "Home", icon: Home },
@@ -14,11 +15,16 @@ const navItems: { href: string; label: string; icon: LucideIcon }[] = [
   { href: "/reformers", label: "Reformers", icon: Globe2 },
   { href: "/settings", label: "Settings", icon: Settings },
 ];
- 
+
 export default function BottomNav() {
   const pathname = usePathname();
   const { user } = useAuth();
   const { isUIVisible } = useTimerUI();
+  const [pendingHref, setPendingHref] = useState<string | null>(null);
+
+  useEffect(() => {
+    setPendingHref(null);
+  }, [pathname]);
 
   const isTimerPage = pathname?.startsWith('/timer');
 
@@ -33,18 +39,25 @@ export default function BottomNav() {
     )}>
         <div className="relative flex justify-around items-center h-16">
             {navItems.map(({ href, label, icon: Icon }) => {
-                const isActive = pathname === href;
+                const isActive = pathname === href || pendingHref === href;
 
                 return (
                     <Link
                         key={label}
                         href={href}
+                        onClick={() => {
+                          if (pathname !== href) {
+                            setPendingHref(href);
+                            triggerNavigationProgress();
+                          }
+                        }}
                         className={cn(
-                            "flex flex-col items-center justify-center gap-1 text-muted-foreground w-full h-full transition-colors relative",
-                            isActive ? "text-foreground" : "hover:text-foreground"
+                            "flex flex-col items-center justify-center gap-1 text-muted-foreground w-full h-full transition-colors relative active:scale-95",
+                            isActive ? "text-foreground" : "hover:text-foreground",
+                            pendingHref === href && "opacity-80"
                         )}
                         >
-                        <Icon className={cn("h-6 w-6")} />
+                        <Icon className={cn("h-6 w-6", pendingHref === href && "animate-pulse text-primary")} />
                         <span className="text-xs font-medium">{label}</span>
                     </Link>
                 )
