@@ -12,7 +12,7 @@ crates
 .github
 .idx
 .vscode
-workers
+/workers
 docs
 scratch
 *.log
