@@ -5,7 +5,7 @@ import { encryptText } from '@/lib/crypto';
 export async function POST(req: Request) {
   try {
     const body = await req.json();
-    const { userId, taskName, endTime, clear, totalDurationMs } = body;
+    const { userId, taskName, endTime, clear, totalDurationMs, deviceId } = body;
 
     if (!userId) {
       return NextResponse.json({ error: 'userId is required' }, { status: 400 });
@@ -52,6 +52,7 @@ export async function POST(req: Request) {
         expectedEndTime: Number(endTime),
         pausedAtMillis: null,
         notified: false,
+        ...(deviceId ? { updatedByDeviceId: deviceId } : {}),
         updatedAt: admin.firestore.FieldValue.serverTimestamp(),
       },
       { merge: true }

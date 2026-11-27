@@ -491,13 +491,19 @@ export default function TimerDisplay({ taskName: rawTaskName, initialDuration, r
       }
 
       if (user?.uid) {
+        let deviceId: string | undefined;
+        try {
+          deviceId = sessionStorage.getItem('deadlinesmet_device_id') || undefined;
+        } catch {}
         fetch('/api/timer/schedule-notification', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
             userId: user.uid,
             taskName: taskName,
-            endTime: triggerTime
+            endTime: triggerTime,
+            totalDurationMs: effectiveDuration * 60 * 1000,
+            deviceId
           })
         }).catch(err => console.warn('Failed to schedule backend timer notification:', err));
       }
@@ -531,7 +537,7 @@ export default function TimerDisplay({ taskName: rawTaskName, initialDuration, r
     } catch (fallbackErr) {
       console.warn("Notification constructor fallback failed", fallbackErr);
     }
-  }, [taskName, offlineNotificationsEnabled, user]);
+  }, [taskName, offlineNotificationsEnabled, user, effectiveDuration]);
 
   const togglePause = useCallback((forceState?: boolean) => {
     const nextPaused = typeof forceState === 'boolean' ? forceState : !isPaused;

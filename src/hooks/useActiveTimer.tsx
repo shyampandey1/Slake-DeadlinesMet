@@ -72,6 +72,7 @@ export const TimerProvider = ({ children }: { children: ReactNode }) => {
     const lastSyncedFirestore = useRef<string | null>(null);
     const clearTimeoutRef = useRef<NodeJS.Timeout | null>(null);
     const localWriteTimestampRef = useRef<number>(0);
+    const hasConfirmedServerSessionRef = useRef<boolean>(false);
 
     // Initial load from storage (as fallback/immediate load)
     useEffect(() => {
@@ -117,16 +118,22 @@ export const TimerProvider = ({ children }: { children: ReactNode }) => {
             }
 
             if (!docSnap.exists() || rawData?.status === 'finished') {
-                // If Firestore session was cleared or finished on another device, clear local state
+                // Only treat this as a remote stop if a live server session was previously confirmed
                 if (activeTimerRef.current && isInitialized) {
+                    const wasConfirmedOnServer = hasConfirmedServerSessionRef.current;
                     clearTimeoutRef.current = setTimeout(() => {
-                        if (Date.now() - localWriteTimestampRef.current >= 1500) {
+                        if (Date.now() - localWriteTimestampRef.current >= 2500) {
                             lastSyncedFirestore.current = null;
+                            hasConfirmedServerSessionRef.current = false;
                             setActiveTimer(null);
-                            setLastRemoteUpdateAt(Date.now());
+                            if (wasConfirmedOnServer) {
+                                setLastRemoteUpdateAt(Date.now());
+                            }
                             localStorage.removeItem(STORAGE_KEY);
                         }
-                    }, 600);
+                    }, 800);
+                } else {
+                    hasConfirmedServerSessionRef.current = false;
                 }
                 return;
             }
@@ -186,6 +193,7 @@ export const TimerProvider = ({ children }: { children: ReactNode }) => {
                         taskId: data.taskId || undefined
                     };
 
+                    hasConfirmedServerSessionRef.current = true;
                     setActiveTimer(newTimer);
                     setLastRemoteUpdateAt(Date.now());
                     localStorage.setItem(STORAGE_KEY, JSON.stringify(newTimer));
@@ -235,6 +243,7 @@ export const TimerProvider = ({ children }: { children: ReactNode }) => {
         }
         setActiveTimer(timer);
         if (timer) {
+            hasConfirmedServerSessionRef.current = true;
             try {
                 localStorage.setItem(STORAGE_KEY, JSON.stringify(timer));
             } catch (e) {
@@ -250,6 +259,7 @@ export const TimerProvider = ({ children }: { children: ReactNode }) => {
                 }).catch(() => {});
             }
         } else {
+            hasConfirmedServerSessionRef.current = false;
             lastSyncedFirestore.current = null;
             localStorage.removeItem(STORAGE_KEY);
             if (user) {
