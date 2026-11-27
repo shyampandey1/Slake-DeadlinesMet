@@ -294,36 +294,37 @@ export const TimerProvider = ({ children }: { children: ReactNode }) => {
     }, [saveTimer]);
 
     const updateTimer = useCallback((updates: Partial<ActiveTimer>, remainingSeconds?: number) => {
+        const prev = activeTimerRef.current;
+        if (!prev) return;
+
         localWriteTimestampRef.current = Date.now();
-        setActiveTimer(prev => {
-            if (!prev) return null;
+        hasConfirmedServerSessionRef.current = true;
 
-            let updated = { ...prev, ...updates };
+        const updated: ActiveTimer = { ...prev, ...updates };
+        if (updates.isPaused === true && !prev.isPaused) {
+            updated.timeLeftWhenPaused = remainingSeconds;
+        } else if (updates.isPaused === false && prev.isPaused) {
+            const remaining = updated.timeLeftWhenPaused || 0;
+            updated.expectedEndTime = Date.now() + (remaining * 1000);
+        }
 
-            if (updates.isPaused === true && !prev.isPaused) {
-                updated.timeLeftWhenPaused = remainingSeconds;
-            }
-            else if (updates.isPaused === false && prev.isPaused) {
-                const remaining = updated.timeLeftWhenPaused || 0;
-                updated.expectedEndTime = Date.now() + (remaining * 1000);
-            }
+        activeTimerRef.current = updated;
+        setActiveTimer(updated);
 
-            try {
-                localStorage.setItem(STORAGE_KEY, JSON.stringify(updated));
-            } catch (e) {
-                console.warn("Failed to sync timer to localStorage", e);
-            }
+        try {
+            localStorage.setItem(STORAGE_KEY, JSON.stringify(updated));
+        } catch (e) {
+            console.warn("Failed to sync timer to localStorage", e);
+        }
 
-            // Sync to Firestore
-            if (user) {
-                const now = Date.now();
-                encryptText(updated.taskName, user.uid).then(encryptedName => {
-                    const payload = buildActiveSessionPayload(encryptedName, updated, now);
-                    setDoc(doc(db, 'active_sessions', user.uid), payload).catch(console.error);
-                }).catch(() => {});
-            }
-            return updated;
-        });
+        // Sync to Firestore immediately outside React state updater
+        if (user) {
+            const now = Date.now();
+            encryptText(updated.taskName, user.uid).then(encryptedName => {
+                const payload = buildActiveSessionPayload(encryptedName, updated, now);
+                setDoc(doc(db, 'active_sessions', user.uid), payload).catch(console.error);
+            }).catch(() => {});
+        }
     }, [user]);
 
     return (

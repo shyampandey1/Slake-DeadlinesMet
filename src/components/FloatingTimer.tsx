@@ -64,8 +64,8 @@ export default function FloatingTimer() {
       const deltaX = moveEvent.clientX - dragStartRef.current.startX;
       const deltaY = moveEvent.clientY - dragStartRef.current.startY;
 
-      // Mark as dragging once user moves more than 4 pixels
-      if (Math.abs(deltaX) > 4 || Math.abs(deltaY) > 4) {
+      // Mark as dragging once user moves more than 10 pixels
+      if (Math.abs(deltaX) > 10 || Math.abs(deltaY) > 10) {
         isDraggingRef.current = true;
       }
 
@@ -172,15 +172,17 @@ export default function FloatingTimer() {
     setIsOpening(true);
     triggerNavigationProgress();
 
+    const safeDuration = Math.max(1, Number(activeTimer.initialDuration) || 25);
     const params = new URLSearchParams({
       task: activeTimer.taskName,
-      duration: activeTimer.initialDuration.toString(),
+      duration: safeDuration.toString(),
     });
     if (activeTimer.category) params.set("category", activeTimer.category);
     if (activeTimer.color) params.set("color", activeTimer.color);
     if (activeTimer.coOpSessionId) params.set("coOpSessionId", activeTimer.coOpSessionId);
     if (activeTimer.isPaused && activeTimer.timeLeftWhenPaused !== undefined) {
-      params.set("seconds", activeTimer.timeLeftWhenPaused.toString());
+      params.set("seconds", Math.max(1, Math.round(activeTimer.timeLeftWhenPaused)).toString());
+      params.set("isPaused", "true");
     } else if (activeTimer.expectedEndTime) {
       params.set("expectedEndTime", activeTimer.expectedEndTime.toString());
       const remSec = Math.max(1, Math.round((activeTimer.expectedEndTime - Date.now()) / 1000));
@@ -188,6 +190,7 @@ export default function FloatingTimer() {
     }
 
     router.push(`/timer?${params.toString()}`);
+    setTimeout(() => setIsOpening(false), 4000);
   };
 
   const handlePlayPause = (e: React.MouseEvent) => {

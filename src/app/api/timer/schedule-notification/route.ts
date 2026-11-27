@@ -23,7 +23,9 @@ export async function POST(req: Request) {
     const sessionRef = db.collection('active_sessions').doc(userId);
 
     if (clear) {
-      await sessionRef.delete().catch(() => {});
+      // Do not delete active_sessions here — pausing should keep the session in Firestore for cross-device sync.
+      // Only suppress pending completion notifications on the existing doc.
+      await sessionRef.set({ notified: true }, { merge: true }).catch(() => {});
       return NextResponse.json({ success: true, cleared: true });
     }
 
