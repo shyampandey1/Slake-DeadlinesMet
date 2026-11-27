@@ -53,6 +53,7 @@ export const DOMAIN_ANCHOR_PHRASES: Record<Exclude<SemanticDomain, 'OUT_OF_DOMAI
     'double the time',
     'double timer',
     'add 2 minutes',
+    'add 15 minutes',
     'add 30 minutes',
   ],
   NAVIGATION: [
@@ -112,6 +113,29 @@ export const DOMAIN_ANCHOR_PHRASES: Record<Exclude<SemanticDomain, 'OUT_OF_DOMAI
     'share my routine',
     'publish routine to reformers',
     'switch to smart weave',
+    'wake up stretch',
+    'brush teeth',
+    'morning skincare',
+    'took vitamins',
+    'make coffee',
+    'make chai',
+    'cook breakfast',
+    'cook lunch',
+    'cook dinner',
+    'wash dishes',
+    'do laundry',
+    'take out trash',
+    'water plants',
+    'feed my pet',
+    'pay bills',
+    'order groceries',
+    'commute to office',
+    'start yoga',
+    'nsdr yoga nidra',
+    'call mom',
+    'practice guitar',
+    'digital sunset',
+    'bedtime prep',
   ],
   COOP: [
     'invite co reformer',
@@ -130,8 +154,10 @@ export const DOMAIN_ANCHOR_PHRASES: Record<Exclude<SemanticDomain, 'OUT_OF_DOMAI
   SENSORS: [
     'turn on eye tracking',
     'disable gaze control',
+    'hands free mode',
     'turn on water sounds',
     'mute audio',
+    'silent mode',
     'enable breathing chimes',
     'toggle haptics',
   ],
@@ -158,8 +184,9 @@ export const DOMAIN_ANCHOR_PHRASES: Record<Exclude<SemanticDomain, 'OUT_OF_DOMAI
   ],
 };
 
+export const SEMANTIC_HUD_MIN_MATCH = 0.55;
 export const SEMANTIC_GATE_THRESHOLD = 0.68;
-export const SEMANTIC_INTENT_THRESHOLD = 0.88;
+export const SEMANTIC_INTENT_THRESHOLD = 0.68;
 
 interface CachedAnchor {
   domain: Exclude<SemanticDomain, 'OUT_OF_DOMAIN'>;
@@ -169,6 +196,8 @@ interface CachedAnchor {
 }
 
 interface IndexedIntentExemplar {
+  taskId?: string;
+  domainGroup?: string;
   phrase: string;
   normalizedPhrase: string;
   tokens: string[];
@@ -179,6 +208,10 @@ interface IndexedIntentExemplar {
   durationMinutes?: number;
   targetRoute?: string;
   coinsAwarded?: number;
+  hudMinMatch?: number;
+  autoExecMinMatch?: number;
+  sensorType?: 'eye_tracking' | 'water_sounds' | 'ambient_noise' | 'breathing_chimes' | 'haptics';
+  sensorState?: 'on' | 'off' | 'toggle' | 'calibrate';
   speechFeedback: string;
   domain: Exclude<SemanticDomain, 'OUT_OF_DOMAIN'>;
   vector: EmbeddingVector;
@@ -349,6 +382,8 @@ export function getDeterministicIntentExemplars(): IndexedIntentExemplar[] {
       const deterministicVector = computeDeterministicSemanticVector(normalizedPhrase);
 
       exemplars.push({
+        taskId: record.taskId,
+        domainGroup: record.domainGroup,
         phrase: utterance,
         normalizedPhrase,
         tokens,
@@ -359,6 +394,10 @@ export function getDeterministicIntentExemplars(): IndexedIntentExemplar[] {
         durationMinutes: record.durationMinutes,
         targetRoute: record.targetRoute,
         coinsAwarded: record.coinsAwarded,
+        hudMinMatch: record.hudMinMatch,
+        autoExecMinMatch: record.autoExecMinMatch,
+        sensorType: record.sensorType,
+        sensorState: record.sensorState,
         speechFeedback: record.speechFeedback,
         domain,
         vector: deterministicVector, // Pre-seeded with deterministic vector until neural enrichment
@@ -379,21 +418,28 @@ async function enrichExemplarsWithNeuralEmbeddings(): Promise<void> {
   isEnrichingExemplars = true;
 
   try {
-    const batchSize = 8;
+    const phraseVecCache = new Map<string, EmbeddingVector>();
+    const batchSize = 14;
     for (let i = 0; i < cachedIntentExemplars.length; i += batchSize) {
       const chunk = cachedIntentExemplars.slice(i, i + batchSize);
       await Promise.all(
         chunk.map(async (ex) => {
           try {
+            const cachedVec = phraseVecCache.get(ex.normalizedPhrase);
+            if (cachedVec) {
+              ex.vector = cachedVec;
+              return;
+            }
             const neuralVec = await embedText(ex.normalizedPhrase);
             if (neuralVec && neuralVec.length > 0) {
+              phraseVecCache.set(ex.normalizedPhrase, neuralVec);
               ex.vector = neuralVec;
             }
           } catch {}
         })
       );
       // Yield to main thread between batches to guarantee silky 60fps UI
-      await new Promise((resolve) => setTimeout(resolve, 20));
+      await new Promise((resolve) => setTimeout(resolve, 16));
     }
   } finally {
     isEnrichingExemplars = false;
@@ -422,9 +468,13 @@ export interface SemanticGateResult {
 }
 
 export interface SemanticSearchMatch {
+  taskId?: string;
+  domainGroup?: string;
   label: string;
   phrase: string;
   similarity: number;
+  hudMinMatch?: number;
+  autoExecMinMatch?: number;
   domain: SemanticDomain;
   intent: VoiceIntentPayload;
 }
@@ -501,17 +551,20 @@ export async function evaluateSemanticGate(
 
   for (let i = 0; i < exemplars.length; i++) {
     const ex = exemplars[i];
-    // Prevent quick-log past-tense habits from hijacking imperative start commands
-    if (ex.intent === 'TASK_LOG_QUICK' && (hasExplicitDuration || isImperativeStart)) {
-      continue;
-    }
-
     let neuralSim = 0;
     if (queryVector.length > 0 && queryVector.length === ex.vector.length) {
       neuralSim = cosineSimilarity(queryVector, ex.vector);
     }
     const detSim = exemplarDetScores[i] ?? cosineSimilarity(queryDetVector, ex.deterministicVector);
     const lexSim = computeLexicalOverlap(queryTokens, ex.tokens);
+
+    // Prevent quick-log past-tense habits from hijacking imperative start commands unless closely matched
+    if (
+      ex.intent === 'TASK_LOG_QUICK' &&
+      (hasExplicitDuration || (isImperativeStart && clean !== ex.normalizedPhrase && lexSim < 0.75))
+    ) {
+      continue;
+    }
 
     // Hybrid EmbeddingGemma score combining neural cosine similarity, deterministic concept projection, and lexical overlap
     const combinedScore = Math.max(
@@ -534,7 +587,8 @@ export async function evaluateSemanticGate(
   }
 
   let resolvedIntent: VoiceIntentPayload | null = null;
-  if (bestExemplar && bestExemplarScore >= SEMANTIC_INTENT_THRESHOLD) {
+  const autoExecThreshold = bestExemplar?.autoExecMinMatch ?? SEMANTIC_INTENT_THRESHOLD;
+  if (bestExemplar && bestExemplarScore >= autoExecThreshold) {
     const finalMinutes =
       extracted.durationMinutes !== undefined ? extracted.durationMinutes : bestExemplar.durationMinutes;
     const finalSeconds =
@@ -560,6 +614,8 @@ export async function evaluateSemanticGate(
     }
 
     resolvedIntent = {
+      taskId: bestExemplar.taskId,
+      domainGroup: bestExemplar.domainGroup,
       action: bestExemplar.intent as any,
       actionType: bestExemplar.actionType,
       targetRoute: bestExemplar.targetRoute as any,
@@ -571,14 +627,16 @@ export async function evaluateSemanticGate(
       earnedCoins: bestExemplar.coinsAwarded,
       extendMinutes: bestExemplar.actionType === 'EXTEND' ? finalMinutes : undefined,
       intervalMinutes: bestExemplar.actionType === 'SET_INTERVAL' ? finalMinutes : undefined,
+      sensorType: bestExemplar.sensorType,
+      sensorState: bestExemplar.sensorState,
       speechFeedback,
-      confidence: Number(Math.min(0.99, Math.max(0.82, bestExemplarScore)).toFixed(2)),
+      confidence: Number(Math.min(0.99, Math.max(autoExecThreshold, bestExemplarScore)).toFixed(2)),
     };
   }
 
   // Also evaluate against user's personalized routine tasks via EmbeddingGemma
   if (userTasks && userTasks.length > 0) {
-    const taskMatches = await searchCommandsAndTasksWithEmbeddingGemma(clean, userTasks, 2);
+    const taskMatches = await searchCommandsAndTasksWithEmbeddingGemma(clean, userTasks, 2, 0.50);
     if (taskMatches.length > 0 && taskMatches[0].similarity >= 0.52) {
       const top = taskMatches[0];
       const secondSim = taskMatches[1]?.similarity || 0;
@@ -621,7 +679,8 @@ export async function evaluateSemanticGate(
 export async function searchCommandsAndTasksWithEmbeddingGemma(
   rawQuery: string,
   userTasks: Array<{ name: string; duration?: number; category?: string }> = [],
-  topK: number = 5
+  topK: number = 5,
+  minSimilarity: number = SEMANTIC_HUD_MIN_MATCH
 ): Promise<SemanticSearchMatch[]> {
   const sanitized = sanitizeSpeechTranscript(rawQuery);
   const clean = normalizeVoiceSpeech(sanitized);
@@ -668,19 +727,28 @@ export async function searchCommandsAndTasksWithEmbeddingGemma(
         ? Math.round(durationMinutes * 60)
         : undefined;
 
-    const key = `${ex.intent}:${ex.taskName || ex.targetRoute || ex.actionType || ex.phrase}`;
+    const key = ex.taskId
+      ? `${ex.taskId}:${ex.actionType || ex.intent}`
+      : `${ex.intent}:${ex.taskName || ex.targetRoute || ex.actionType || ex.phrase}`;
     const existing = resultsByKey.get(key);
-    if (!existing || similarity > existing.similarity) {
+    const hudFloor = Math.max(minSimilarity, ex.hudMinMatch ?? minSimilarity);
+    if (similarity >= hudFloor && (!existing || similarity > existing.similarity)) {
       const label = ex.taskName
         ? `${ex.taskName}${durationMinutes ? ` (${durationMinutes}m)` : ''}`
         : toTitleCaseLocal(ex.phrase);
 
       resultsByKey.set(key, {
+        taskId: ex.taskId,
+        domainGroup: ex.domainGroup,
         label,
         phrase: ex.phrase,
         similarity,
+        hudMinMatch: ex.hudMinMatch,
+        autoExecMinMatch: ex.autoExecMinMatch,
         domain: ex.domain,
         intent: {
+          taskId: ex.taskId,
+          domainGroup: ex.domainGroup,
           action: ex.intent as any,
           actionType: ex.actionType,
           targetRoute: ex.targetRoute as any,
@@ -690,8 +758,12 @@ export async function searchCommandsAndTasksWithEmbeddingGemma(
           durationSeconds,
           coinsAwarded: ex.coinsAwarded,
           earnedCoins: ex.coinsAwarded,
+          extendMinutes: ex.actionType === 'EXTEND' ? durationMinutes : undefined,
+          intervalMinutes: ex.actionType === 'SET_INTERVAL' ? durationMinutes : undefined,
+          sensorType: ex.sensorType,
+          sensorState: ex.sensorState,
           speechFeedback: ex.speechFeedback,
-          confidence: Number(Math.min(0.99, Math.max(0.8, similarity)).toFixed(2)),
+          confidence: Number(Math.min(0.99, Math.max(0.68, similarity)).toFixed(2)),
         },
       });
     }
@@ -778,6 +850,7 @@ export async function searchCommandsAndTasksWithEmbeddingGemma(
     const key = `TASK_CREATE:${task.name.toLowerCase()}`;
     const existing = resultsByKey.get(key);
     if (!existing || similarity > existing.similarity) {
+      if (similarity < minSimilarity) continue;
       const durLabel =
         durSecs < 60
           ? `${durSecs}s`
@@ -836,33 +909,35 @@ export const LIFESTYLE_DEFAULT_DURATIONS: Record<LifestyleCategory, number> = {
 export const LIFESTYLE_CANONICAL_ANCHORS: Record<LifestyleCategory, string[]> = {
   Productivity: [
     'deep work focus sprint coding study work project tasks documentation research write report',
-    'coding sprint backend api review emails sprint planning analytical tasks study session',
-    'work task productivity backlog client presentation slide deck problem solving',
+    'coding sprint backend api review emails slack messages sprint planning analytical tasks study session',
+    'exam prep flashcards anki mock test leetcode online course lecture assignment homework',
+    'budget expenses pay bills invoices grocery list book travel tickets appointments paperwork errands',
+    'work shutdown daily planning standup client pitch outreach diy repair smart home devices commute',
   ],
   Hydration: [
     'drink water hydration h2o water bottle glass of water fluid intake drink full glass electrolytes',
-    'hydration check refill water bottle drink two glasses water drink warm water',
-    'stay hydrated drink water take sips of cold water electrolyte hydration',
+    'hydration check refill water bottle drink warm lemon water coconut water buttermilk nimbu pani',
+    'make coffee brew espresso cold coffee coffee break make chai masala tea herbal green tea matcha smoothie protein shake',
   ],
   Fitness: [
-    'workout exercise gym stretching pushups squats cardio movement physical training',
-    'stretching bodyweight exercises core workout running jogging yoga fitness circuit',
-    'fitness training mobility routine morning stretch quick aerobic exercise push ups',
+    'workout exercise gym strength training lifting weights bodyweight hiit circuit pushups squats pullups plank',
+    'morning stretch wake up stretch warm up joint mobility desk stretch neck shoulder cool down foam rolling',
+    'morning walk evening walk post meal walk brisk walk jogging running treadmill cycling yoga surya namaskar posture sunlight weigh in',
   ],
   Meditation: [
     'meditation breathing mindfulness oxygenation pranayama calm zen silence breathing exercise',
-    'box breathing 4-4-4 diaphragmatic breathing mindfulness meditation still mind seated meditation',
-    'pranayama guided meditation deep inhales exhales calm mental state relaxation',
+    'box breathing 4-4-4 diaphragmatic breathing quick mental reset clear head decompress',
+    'short break long recharge break power nap nsdr yoga nidra prayer gratitude reflection digital sunset unplug bedtime wind down',
   ],
   Hygiene: [
-    'hygiene clean workspace dental floss shower freshen up wash face tidy room',
-    'clean desk make bed eye strain rest wash hands posture correction tidy up',
-    'personal grooming hygiene wash face refresh wipe desk clean environment',
+    'make bed bed made brush teeth floss mouthwash face wash morning skincare sunscreen night skincare shower bath hair wash shave trim nails vitamins medicine',
+    'breakfast lunch dinner snack fruit tiffin lunchbox boil simmer kitchen counter unpack groceries wash dishes unload dishwasher',
+    'desk reset clean room sweep mop vacuum dust furniture laundry hang fold iron bedsheets bathroom trash declutter sanitize gadgets water plants feed pet clean cage pack bag car wash vehicle check eye exercise 20-20-20',
   ],
   Creativity: [
-    'creative scribing sketch brainstorm journaling writing art design idea doodle',
-    'journaling scribing creative thinking brainstorm mind map novel writing sketch concept',
-    'creative design ideation journal writing sketching wireframe artistic exploration',
+    'creative scribing sketch brainstorm journaling writing diary gratitude reflection mind mapping ideation',
+    'read book wisdom reading fiction chapter content creation edit video thumbnail script podcast ui design figma digital art',
+    'practice guitar piano music 3d printing solder hardware tinkering language duolingo gaming session bake cake prune repot garden play with pet podcast audiobook call family friends',
   ],
 };
 

@@ -111,20 +111,23 @@ function parseVoiceCommand(
 
   // 1. Direct utterance match against JEV_VOICE_DATASET
   for (const record of JEV_VOICE_DATASET) {
-    // If the command is a quick-log, ensure the user didn't specify a duration or use an imperative verb
-    if (record.intent === 'TASK_LOG_QUICK') {
-      if (hasDuration) continue;
-      if (/^(?:drink|make|do|start|begin|take|perform|set)\b/i.test(norm)) continue;
-    }
-
     const matchedUtterance = record.utterances.some(u => {
       const nu = normalizeSpeech(u);
       return norm === nu || norm.startsWith(nu) || norm.endsWith(nu);
     });
 
+    // If the command is a quick-log, ensure the user didn't specify a duration or use an imperative verb
+    if (record.intent === 'TASK_LOG_QUICK') {
+      if (hasDuration) continue;
+      const isExact = record.utterances.some(u => normalizeSpeech(u) === norm);
+      if (!isExact && /^(?:drink|make|do|start|begin|take|perform|set)\b/i.test(norm)) continue;
+    }
+
     if (matchedUtterance) {
-      let finalMinutes = extracted.durationMinutes || record.durationMinutes;
-      let finalSeconds = extracted.durationSeconds || (finalMinutes ? finalMinutes * 60 : undefined);
+      const finalMinutes = extracted.durationMinutes !== undefined ? extracted.durationMinutes : record.durationMinutes;
+      const finalSeconds = extracted.durationSeconds !== undefined
+        ? extracted.durationSeconds
+        : (finalMinutes !== undefined ? finalMinutes * 60 : undefined);
 
       let taskName: string | undefined = record.taskName;
       if (!taskName && (record.intent === 'TASK_CREATE' || record.intent === 'TIMER_START')) {
@@ -147,6 +150,8 @@ function parseVoiceCommand(
       }
 
       return {
+        taskId: record.taskId,
+        domainGroup: record.domainGroup,
         action: record.intent as any,
         actionType: record.actionType,
         targetRoute: record.targetRoute as any,
@@ -158,6 +163,8 @@ function parseVoiceCommand(
         earnedCoins: record.coinsAwarded,
         extendMinutes: record.actionType === 'EXTEND' ? record.durationMinutes : undefined,
         intervalMinutes: record.actionType === 'SET_INTERVAL' ? record.durationMinutes : undefined,
+        sensorType: record.sensorType,
+        sensorState: record.sensorState,
         speechFeedback,
         confidence: 0.99,
       };
@@ -166,15 +173,16 @@ function parseVoiceCommand(
 
   // 2. Direct match against canonical voice command dictionary (with regex patterns)
   for (const cmd of VOICE_COMMAND_DICTIONARY) {
-    if (cmd.action === 'TASK_LOG_QUICK') {
-      if (hasDuration) continue;
-      if (/^(?:drink|make|do|start|begin|take|perform|set)\b/i.test(norm)) continue;
-    }
-
     const isPhraseMatch = cmd.phrases.some(p => {
       const np = normalizeSpeech(p);
       return norm === np || norm.startsWith(np) || norm.endsWith(np);
     });
+
+    if (cmd.action === 'TASK_LOG_QUICK') {
+      if (hasDuration) continue;
+      const isExact = cmd.phrases.some(p => normalizeSpeech(p) === norm);
+      if (!isExact && /^(?:drink|make|do|start|begin|take|perform|set)\b/i.test(norm)) continue;
+    }
 
     let isPatternMatch = false;
     let matchedGroup: string | undefined;
@@ -189,10 +197,10 @@ function parseVoiceCommand(
     }
 
     if (isPhraseMatch || isPatternMatch) {
-      let durationMinutes = extracted.durationMinutes || cmd.durationMinutes;
-      let durationSeconds = extracted.durationSeconds || cmd.durationSeconds;
+      let durationMinutes = extracted.durationMinutes !== undefined ? extracted.durationMinutes : cmd.durationMinutes;
+      let durationSeconds = extracted.durationSeconds !== undefined ? extracted.durationSeconds : cmd.durationSeconds;
 
-      if (!durationMinutes && matchedGroup) {
+      if (durationMinutes === undefined && matchedGroup) {
         const val = parseFloat(matchedGroup);
         if (!isNaN(val)) {
           durationMinutes = val;
@@ -209,6 +217,8 @@ function parseVoiceCommand(
       }
 
       return {
+        taskId: cmd.taskId,
+        domainGroup: cmd.domainGroup,
         action: cmd.action,
         actionType: cmd.actionType,
         taskName: cmd.taskName,
@@ -218,8 +228,8 @@ function parseVoiceCommand(
         durationSeconds,
         extendMinutes: cmd.extendMinutes,
         intervalMinutes: cmd.intervalMinutes,
-        earnedCoins: cmd.earnedCoins || cmd.coinsAwarded,
-        coinsAwarded: cmd.coinsAwarded || cmd.earnedCoins,
+        earnedCoins: cmd.earnedCoins ?? cmd.coinsAwarded,
+        coinsAwarded: cmd.coinsAwarded ?? cmd.earnedCoins,
         coopAction: cmd.coopAction,
         rewardsAction: cmd.rewardsAction,
         sensorType: cmd.sensorType,
@@ -271,11 +281,11 @@ function parseVoiceCommand(
 
   // 3. Fallback Dynamic Task Matching (e.g. "drink a glass of water", "code for 20 minutes", "read 15 minutes")
   let category: VoiceCategory = 'Productivity';
-  if (/drink|water|hydrate/i.test(norm)) category = 'Hydration';
-  else if (/breath|oxygen|meditat|mindful|calm|zen/i.test(norm)) category = 'Meditation';
-  else if (/stretch|workout|run|squat|pushup|gym|exercise|fitness/i.test(norm)) category = 'Fitness';
-  else if (/bed|clean|tidy|hygiene|wash|shower|eye/i.test(norm)) category = 'Hygiene';
-  else if (/read|book|journal|write|draw|paint|scribe/i.test(norm)) category = 'Creativity';
+  if (/drink|water|hydrate|coffee|tea|chai|smoothie|shake|electrolyte|coconut|buttermilk|nimbu|matcha|espresso/i.test(norm)) category = 'Hydration';
+  else if (/breath|oxygen|meditat|mindful|calm|zen|nap|nsdr|nidra|prayer|gratitude|wind\s*down|digital\s*sunset|unplug|decompress/i.test(norm)) category = 'Meditation';
+  else if (/stretch|workout|run|jog|squat|pushup|pullup|plank|gym|exercise|fitness|walk|cycl|bike|yoga|surya|posture|mobility|sunlight|weigh/i.test(norm)) category = 'Fitness';
+  else if (/bed|clean|tidy|hygiene|wash|shower|bath|brush|floss|shave|beard|hair|nail|skincare|sunscreen|moisturiz|laundry|dishes|trash|dust|vacuum|mop|sweep|cook|breakfast|lunch|dinner|snack|fruit|grocer|pet|cage|litter|car|windshield|tire|fuel|vitamin|medicine|eye/i.test(norm)) category = 'Hygiene';
+  else if (/read|book|journal|write|diary|draw|paint|scribe|brainstorm|ideat|sketch|figma|music|guitar|piano|video|thumbnail|podcast|3d\s*print|solder|game|gaming|prune|repot|garden|call\s*mom|call\s*dad|family|friend|language|duolingo|bake|cake/i.test(norm)) category = 'Creativity';
 
   // Category defaults when no duration was explicitly spoken (1 minute for Hydration!)
   const CATEGORY_DEFAULTS: Record<VoiceCategory, { minutes: number; coins: number }> = {

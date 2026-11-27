@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { DAILY_LIFE_CATALOG } from '@/config/dailyLifeCatalog';
 
 export type VoiceCategory =
   | 'Productivity'
@@ -51,6 +52,8 @@ export type VoiceIntentAction =
 export type VoiceAgentState = 'IDLE' | 'LISTENING' | 'THINKING' | 'EXECUTING' | 'SPEAKING';
 
 export interface JevVoiceRecord {
+  taskId?: string;
+  domainGroup?: string;
   utterances: string[];
   intent: string;
   taskName?: string;
@@ -58,13 +61,92 @@ export interface JevVoiceRecord {
   durationMinutes?: number;
   targetRoute?: string;
   actionType?: string;
+  sensorType?: 'eye_tracking' | 'water_sounds' | 'ambient_noise' | 'breathing_chimes' | 'haptics';
+  sensorState?: 'on' | 'off' | 'toggle' | 'calibrate';
   coinsAwarded?: number;
   factor?: number;
   additionalMinutes?: number;
+  hudMinMatch?: number;
+  autoExecMinMatch?: number;
   speechFeedback: string;
 }
 
-export const JEV_VOICE_DATASET: JevVoiceRecord[] = [
+function buildDailyLifeVoiceRecords(): JevVoiceRecord[] {
+  const records: JevVoiceRecord[] = [];
+
+  for (const item of DAILY_LIFE_CATALOG) {
+    if (item.utteranceActionOverrides) {
+      const grouped = new Map<
+        string,
+        {
+          actionType: string;
+          sensorType?: JevVoiceRecord['sensorType'];
+          sensorState?: JevVoiceRecord['sensorState'];
+          utterances: string[];
+        }
+      >();
+
+      for (const utt of item.utterances) {
+        const override = item.utteranceActionOverrides[utt.toLowerCase()];
+        const actionType = override?.actionType || item.actionType || 'TOGGLE';
+        const key = `${actionType}:${override?.sensorType || ''}:${override?.sensorState || ''}`;
+        const existing = grouped.get(key);
+        if (existing) {
+          existing.utterances.push(utt);
+        } else {
+          grouped.set(key, {
+            actionType,
+            sensorType: override?.sensorType,
+            sensorState: override?.sensorState,
+            utterances: [utt],
+          });
+        }
+      }
+
+      for (const entry of grouped.values()) {
+        records.push({
+          taskId: item.taskId,
+          domainGroup: item.domainGroup,
+          intent: item.intent,
+          actionType: entry.actionType,
+          sensorType: entry.sensorType,
+          sensorState: entry.sensorState,
+          taskName: item.taskTitle,
+          category: item.category,
+          durationMinutes: item.durationMinutes,
+          coinsAwarded: item.coinsAwarded,
+          hudMinMatch: item.hudMinMatch,
+          autoExecMinMatch: item.autoExecMinMatch,
+          speechFeedback: item.speechFeedback,
+          utterances: entry.utterances,
+        });
+      }
+      continue;
+    }
+
+    records.push({
+      taskId: item.taskId,
+      domainGroup: item.domainGroup,
+      intent: item.intent,
+      actionType: item.actionType,
+      taskName:
+        item.intent === 'TASK_CREATE' || item.intent === 'TASK_LOG_QUICK'
+          ? item.taskTitle
+          : undefined,
+      category: item.category,
+      durationMinutes: item.durationMinutes,
+      coinsAwarded: item.coinsAwarded,
+      hudMinMatch: item.hudMinMatch,
+      autoExecMinMatch: item.autoExecMinMatch,
+      speechFeedback: item.speechFeedback,
+      utterances: item.utterances,
+    });
+  }
+
+  return records;
+}
+
+const LEGACY_JEV_VOICE_DATASET: JevVoiceRecord[] = [
   {
     "intent": "NAVIGATE",
     "targetRoute": "/",
@@ -1627,7 +1709,14 @@ export const JEV_VOICE_DATASET: JevVoiceRecord[] = [
   }
 ];
 
+export const JEV_VOICE_DATASET: JevVoiceRecord[] = [
+  ...buildDailyLifeVoiceRecords(),
+  ...LEGACY_JEV_VOICE_DATASET,
+];
+
 export const VoiceIntentPayloadSchema = z.object({
+  taskId: z.string().optional(),
+  domainGroup: z.string().optional(),
   action: z.enum([
     'TASK_CREATE',
     'TASK_LOG_QUICK',

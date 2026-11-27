@@ -2,6 +2,10 @@ import { VoiceIntentAction, VoiceCategory, VoiceRoute, JEV_VOICE_DATASET, JevVoi
 import { wasmLevenshteinDistance, wasmDiceCoefficient } from '@/lib/wasmSemantic';
 
 export interface CommandDefinition {
+  taskId?: string;
+  domainGroup?: string;
+  hudMinMatch?: number;
+  autoExecMinMatch?: number;
   action: VoiceIntentAction;
   actionType?: string;
   phrases: string[];
@@ -48,43 +52,54 @@ function buildDatasetCommandDefinitions(): CommandDefinition[] {
     if (item.actionType === 'PIN_CERTIFICATE') rewardsAction = 'pin_certificate';
     if (item.actionType === 'CHECK_BALANCE') rewardsAction = 'check_balance';
 
-    let sensorType: 'eye_tracking' | 'water_sounds' | 'ambient_noise' | 'breathing_chimes' | 'haptics' | undefined;
-    let sensorState: 'on' | 'off' | 'toggle' | 'calibrate' | undefined;
-    if (item.actionType?.includes('EYE_TRACKING')) {
-      sensorType = 'eye_tracking';
-      sensorState = item.actionType.endsWith('ON') ? 'on' : 'off';
-    } else if (item.actionType === 'GAZE_CALIBRATE') {
-      sensorType = 'eye_tracking';
-      sensorState = 'calibrate';
-    } else if (item.actionType === 'AUDIO_WATER_ON') {
-      sensorType = 'water_sounds';
-      sensorState = 'on';
-    } else if (item.actionType === 'AUDIO_WATER_OFF') {
-      sensorType = 'water_sounds';
-      sensorState = 'off';
-    } else if (item.actionType === 'AUDIO_BREATHE_ON') {
-      sensorType = 'breathing_chimes';
-      sensorState = 'on';
-    } else if (item.actionType === 'AUDIO_BREATHE_OFF') {
-      sensorType = 'breathing_chimes';
-      sensorState = 'off';
-    } else if (item.actionType === 'MUTE_ALL' || item.actionType === 'AUDIO_MUTE') {
-      sensorType = 'ambient_noise';
-      sensorState = 'off';
-    } else if (item.actionType === 'UNMUTE_ALL') {
-      sensorType = 'ambient_noise';
-      sensorState = 'on';
-    } else if (item.actionType === 'HAPTICS_ON') {
-      sensorType = 'haptics';
-      sensorState = 'on';
-    } else if (item.actionType === 'HAPTICS_OFF') {
-      sensorType = 'haptics';
-      sensorState = 'off';
+    let sensorType: 'eye_tracking' | 'water_sounds' | 'ambient_noise' | 'breathing_chimes' | 'haptics' | undefined =
+      item.sensorType;
+    let sensorState: 'on' | 'off' | 'toggle' | 'calibrate' | undefined = item.sensorState;
+    if (!sensorType) {
+      if (item.actionType === 'TOGGLE_EYE_TRACKING_TOGGLE') {
+        sensorType = 'eye_tracking';
+        sensorState = 'toggle';
+      } else if (item.actionType?.includes('EYE_TRACKING')) {
+        sensorType = 'eye_tracking';
+        sensorState = item.actionType.endsWith('ON') ? 'on' : 'off';
+      } else if (item.actionType === 'GAZE_CALIBRATE') {
+        sensorType = 'eye_tracking';
+        sensorState = 'calibrate';
+      } else if (item.actionType === 'AUDIO_WATER_ON') {
+        sensorType = 'water_sounds';
+        sensorState = 'on';
+      } else if (item.actionType === 'AUDIO_WATER_OFF') {
+        sensorType = 'water_sounds';
+        sensorState = 'off';
+      } else if (item.actionType === 'AUDIO_BREATHE_ON') {
+        sensorType = 'breathing_chimes';
+        sensorState = 'on';
+      } else if (item.actionType === 'AUDIO_BREATHE_OFF') {
+        sensorType = 'breathing_chimes';
+        sensorState = 'off';
+      } else if (item.actionType === 'MUTE_ALL' || item.actionType === 'AUDIO_MUTE') {
+        sensorType = 'ambient_noise';
+        sensorState = 'off';
+      } else if (item.actionType === 'UNMUTE_ALL') {
+        sensorType = 'ambient_noise';
+        sensorState = 'on';
+      } else if (item.actionType === 'HAPTICS_ON') {
+        sensorType = 'haptics';
+        sensorState = 'on';
+      } else if (item.actionType === 'HAPTICS_OFF') {
+        sensorType = 'haptics';
+        sensorState = 'off';
+      }
     }
 
-    const durationSeconds = item.durationMinutes ? item.durationMinutes * 60 : undefined;
+    const durationSeconds =
+      item.durationMinutes !== undefined ? item.durationMinutes * 60 : undefined;
 
     return {
+      taskId: item.taskId,
+      domainGroup: item.domainGroup,
+      hudMinMatch: item.hudMinMatch,
+      autoExecMinMatch: item.autoExecMinMatch,
       action: item.intent as VoiceIntentAction,
       actionType: item.actionType,
       phrases: item.utterances,
@@ -108,7 +123,9 @@ function buildDatasetCommandDefinitions(): CommandDefinition[] {
       sensorType,
       sensorState,
       speechFeedback: item.speechFeedback,
-      description: `JEV Dataset intent: ${item.intent} (${item.actionType || 'standard'})`
+      description: item.taskId
+        ? `${item.taskId} (${item.domainGroup}): ${item.taskName || item.intent}`
+        : `JEV Dataset intent: ${item.intent} (${item.actionType || 'standard'})`
     };
   });
 }
@@ -1050,6 +1067,11 @@ export function normalizeVoiceSpeech(text: string): string {
   lower = lower.replace(/\bbreth\b/gi, 'breath');
   lower = lower.replace(/\bbrething\b/gi, 'breathing');
   lower = lower.replace(/\boxigen\b/gi, 'oxygen');
+  lower = lower.replace(/\btwenty\s+twenty\s+twenty\b/gi, '20 20 20');
+  lower = lower.replace(/\b20-20-20\b/gi, '20 20 20');
+  lower = lower.replace(/\bpomodora\b/gi, 'pomodoro');
+  lower = lower.replace(/\bduolingo\b/gi, 'duolingo');
+  lower = lower.replace(/\bco-op\b/gi, 'co op');
   lower = lower.replace(/[?.!,]+$/g, '').trim();
   return lower;
 }
@@ -1106,19 +1128,25 @@ export function matchLocalVoiceCommand(transcript: string): import('@/types/voic
 
   // 1. Exact or prefix/suffix utterance match against JEV_VOICE_DATASET
   for (const record of JEV_VOICE_DATASET) {
-    if (record.intent === 'TASK_LOG_QUICK') {
-      if (hasDuration) continue;
-      if (/^(?:drink|make|do|start|begin|take|perform|set)\b/i.test(norm)) continue;
-    }
-
     const matchedUtterance = record.utterances.some((u) => {
       const nu = normalizeVoiceSpeech(u);
       return norm === nu;
     });
 
+    if (record.intent === 'TASK_LOG_QUICK') {
+      if (hasDuration) continue;
+      if (!matchedUtterance && /^(?:drink|make|do|start|begin|take|perform|set)\b/i.test(norm)) continue;
+    }
+
     if (matchedUtterance) {
-      const finalMinutes = extracted.durationMinutes || record.durationMinutes;
-      const finalSeconds = extracted.durationSeconds || (finalMinutes ? finalMinutes * 60 : undefined);
+      const finalMinutes =
+        extracted.durationMinutes !== undefined ? extracted.durationMinutes : record.durationMinutes;
+      const finalSeconds =
+        extracted.durationSeconds !== undefined
+          ? extracted.durationSeconds
+          : finalMinutes !== undefined
+          ? finalMinutes * 60
+          : undefined;
 
       let taskName: string | undefined = record.taskName;
       if (!taskName && (record.intent === 'TASK_CREATE' || record.intent === 'TIMER_START')) {
@@ -1133,6 +1161,8 @@ export function matchLocalVoiceCommand(transcript: string): import('@/types/voic
       }
 
       return {
+        taskId: record.taskId,
+        domainGroup: record.domainGroup,
         action: record.intent as any,
         actionType: record.actionType,
         targetRoute: (record.targetRoute === '/analytics' ? '/logbook' : record.targetRoute) as any,
@@ -1146,6 +1176,8 @@ export function matchLocalVoiceCommand(transcript: string): import('@/types/voic
         intervalMinutes: record.actionType === 'SET_INTERVAL' ? record.durationMinutes : undefined,
         factor: record.factor,
         additionalMinutes: record.additionalMinutes,
+        sensorType: record.sensorType,
+        sensorState: record.sensorState,
         speechFeedback: record.speechFeedback,
         confidence: 0.99,
       };
@@ -1154,12 +1186,13 @@ export function matchLocalVoiceCommand(transcript: string): import('@/types/voic
 
   // 2. Match against VOICE_COMMAND_DICTIONARY phrases & regex patterns
   for (const cmd of VOICE_COMMAND_DICTIONARY) {
+    const isExactPhrase = cmd.phrases.some((p) => normalizeVoiceSpeech(p) === norm);
+
     if (cmd.action === 'TASK_LOG_QUICK') {
       if (hasDuration) continue;
-      if (/^(?:drink|make|do|start|begin|take|perform|set)\b/i.test(norm)) continue;
+      if (!isExactPhrase && /^(?:drink|make|do|start|begin|take|perform|set)\b/i.test(norm)) continue;
     }
 
-    const isExactPhrase = cmd.phrases.some((p) => normalizeVoiceSpeech(p) === norm);
     let isPatternMatch = false;
     let matchedGroup: string | undefined;
 
@@ -1173,10 +1206,12 @@ export function matchLocalVoiceCommand(transcript: string): import('@/types/voic
     }
 
     if (isExactPhrase || isPatternMatch) {
-      let durationMinutes = extracted.durationMinutes || cmd.durationMinutes;
-      let durationSeconds = extracted.durationSeconds || cmd.durationSeconds;
+      let durationMinutes =
+        extracted.durationMinutes !== undefined ? extracted.durationMinutes : cmd.durationMinutes;
+      let durationSeconds =
+        extracted.durationSeconds !== undefined ? extracted.durationSeconds : cmd.durationSeconds;
 
-      if (!durationMinutes && matchedGroup) {
+      if (durationMinutes === undefined && matchedGroup) {
         const val = parseFloat(matchedGroup);
         if (!isNaN(val)) {
           durationMinutes = val;
@@ -1194,6 +1229,8 @@ export function matchLocalVoiceCommand(transcript: string): import('@/types/voic
       }
 
       return {
+        taskId: cmd.taskId,
+        domainGroup: cmd.domainGroup,
         action: cmd.action,
         actionType: cmd.actionType,
         taskName: cmd.taskName,
@@ -1205,8 +1242,8 @@ export function matchLocalVoiceCommand(transcript: string): import('@/types/voic
         intervalMinutes: cmd.intervalMinutes,
         factor: cmd.factor,
         additionalMinutes: cmd.additionalMinutes,
-        earnedCoins: cmd.earnedCoins || cmd.coinsAwarded,
-        coinsAwarded: cmd.coinsAwarded || cmd.earnedCoins,
+        earnedCoins: cmd.earnedCoins ?? cmd.coinsAwarded,
+        coinsAwarded: cmd.coinsAwarded ?? cmd.earnedCoins,
         coopAction: cmd.coopAction,
         rewardsAction: cmd.rewardsAction,
         sensorType: cmd.sensorType,

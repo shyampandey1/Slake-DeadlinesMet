@@ -32,6 +32,15 @@ import { Menu, User, BookText, ClipboardList, Calendar, Settings, Sparkles, Info
 
 const changelog = [
   {
+      version: "v3.2",
+      date: "Nov 27",
+      features: [
+        { name: "155-Task Daily Life Catalog & Library", description: "Added 140 daily life tasks and 15 timer/agent controls across 15 domain groups (morning care, hydration, meals, chores, work, study, fitness, meditation, hobbies & wind-down) with 1-tap Start and Quick Log.", icon: "layers" },
+        { name: "Upgraded Agent DM (732 Voice Phrases)", description: "Expanded Agent DM with all 732 natural-language utterances, 0.55 HUD / 0.68 AutoExec semantic thresholds, and an interactive 15-domain command directory.", icon: "brain-circuit" },
+        { name: "Smart Task Autocomplete & Routine Picker", description: "Added live catalog autocomplete in Custom Task creation, a searchable 140-task template picker in Add Task & Routine Builder, and deterministic coin/category mapping.", icon: "wand-sparkles" },
+      ]
+  },
+  {
       version: "v3.1",
       date: "Nov 27",
       features: [

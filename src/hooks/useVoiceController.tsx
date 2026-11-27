@@ -28,7 +28,10 @@ import {
   ensureIntentEmbeddingsInitialized,
   searchCommandsAndTasksWithEmbeddingGemma,
   warmupSemanticGate,
+  SEMANTIC_GATE_THRESHOLD,
+  SEMANTIC_INTENT_THRESHOLD,
 } from '@/lib/semanticGate';
+import { findCatalogTaskByTitleOrUtterance } from '@/config/dailyLifeCatalog';
 import {
   preloadEmbedder,
   getEmbedderStatus,
@@ -60,6 +63,7 @@ export interface VoiceContextValue {
   error: string | null;
   waveformAmplitudes: number[];
   waveformFrequencies: number[];
+  candidateTasks: Array<{ name: string; duration?: number; category?: string; id?: string }>;
 
   // Controller Actions
   startListening: () => void;
@@ -638,20 +642,21 @@ export function VoiceProvider({ children, onActionComplete, onStateChange }: Voi
           case 'TASK_LOG_QUICK':
           case 'TASK_QUICK_LOG': {
             const curUser = userRef.current;
-            if (curUser?.uid) {
-              const cat = intent.category || 'Hydration';
-              let earnedCoins = intent.coinsAwarded || intent.earnedCoins || 15;
-              if (!intent.coinsAwarded && !intent.earnedCoins) {
-                if (cat === 'Productivity') earnedCoins = 50;
-                else if (cat === 'Fitness') earnedCoins = 40;
-                else if (cat === 'Meditation' || cat === 'Creativity') earnedCoins = 30;
-              }
+            const cat = intent.category || 'Hydration';
+            let earnedCoins = intent.coinsAwarded ?? intent.earnedCoins ?? 15;
+            if (intent.coinsAwarded === undefined && intent.earnedCoins === undefined) {
+              if (cat === 'Productivity') earnedCoins = 50;
+              else if (cat === 'Fitness') earnedCoins = 40;
+              else if (cat === 'Meditation' || cat === 'Creativity') earnedCoins = 30;
+            }
+            const quickDur = intent.durationMinutes ?? 0;
 
+            if (curUser?.uid) {
               await addTaskRef.current({
                 name: intent.taskName || 'Quick Habit Log',
-                duration: intent.durationMinutes || 1,
+                duration: quickDur,
                 completed: true,
-                initialDuration: intent.durationMinutes || 1,
+                initialDuration: quickDur,
                 category: cat as any,
                 earnedCoins,
               });
@@ -665,6 +670,11 @@ export function VoiceProvider({ children, onActionComplete, onStateChange }: Voi
               toastRef.current({
                 title: 'Habit Conquered! ✨',
                 description: `+${earnedCoins} Slake Coins earned for ${intent.taskName || 'quick log'}!`,
+              });
+            } else {
+              toastRef.current({
+                title: 'Habit Logged',
+                description: `Sign in to save ${intent.taskName || 'quick log'} and earn +${earnedCoins} Slake Coins.`,
               });
             }
             break;
@@ -905,21 +915,28 @@ export function VoiceProvider({ children, onActionComplete, onStateChange }: Voi
         const genericStartMatch = clean.match(/^(?:start|begin|do|run|launch|work\s+on|focus\s+on)\s+(.+)$/i);
         if (genericStartMatch && genericStartMatch[1]) {
           const extractedDur = extractVoiceDuration(clean);
-          let rawName = extractTaskQueryFromSpeech(clean);
+          const rawName = extractTaskQueryFromSpeech(clean);
           if (rawName && rawName.length >= 2) {
-            const formattedName = toTitleCaseLocal(rawName);
-            const finalMins = extractedDur.durationMinutes || 15;
-            const finalSecs = extractedDur.durationSeconds || Math.round(finalMins * 60);
+            const catalogMatch = findCatalogTaskByTitleOrUtterance(rawName);
+            const formattedName = catalogMatch ? catalogMatch.taskTitle : toTitleCaseLocal(rawName);
+            const finalMins =
+              extractedDur.durationMinutes ??
+              (catalogMatch && catalogMatch.durationMinutes > 0 ? catalogMatch.durationMinutes : 15);
+            const finalSecs = extractedDur.durationSeconds ?? Math.round(finalMins * 60);
             const durDisplay = finalSecs < 60 ? `${finalSecs}s` : `${finalMins}m`;
 
             const genericIntent: VoiceIntentPayload = {
+              taskId: catalogMatch?.taskId,
+              domainGroup: catalogMatch?.domainGroup,
               action: 'TASK_CREATE',
               taskName: formattedName,
-              category: 'Productivity',
+              category: (catalogMatch?.category as any) || 'Productivity',
               durationMinutes: finalMins,
               durationSeconds: finalSecs,
+              coinsAwarded: catalogMatch?.coinsAwarded,
+              earnedCoins: catalogMatch?.coinsAwarded,
               speechFeedback: `Starting ${durDisplay} ${formattedName}.`,
-              confidence: 0.85,
+              confidence: catalogMatch ? 0.92 : 0.85,
             };
 
             setDetectedIntent(genericIntent);
@@ -932,7 +949,7 @@ export function VoiceProvider({ children, onActionComplete, onStateChange }: Voi
         const gateResult = await evaluateSemanticGate(clean, existingCandidates);
 
         // Strict OOD Rejection Gate (< 0.68 cosine similarity)
-        if (!gateResult.passed || gateResult.domain === 'OUT_OF_DOMAIN' || gateResult.maxSimilarity < 0.68) {
+        if (!gateResult.passed || gateResult.domain === 'OUT_OF_DOMAIN' || gateResult.maxSimilarity < SEMANTIC_GATE_THRESHOLD) {
           triggerHaptic([40, 60, 40]);
           const rejectionSpeech = 'I only control your routine and timer.';
           setDetectedIntent({
@@ -945,16 +962,21 @@ export function VoiceProvider({ children, onActionComplete, onStateChange }: Voi
           return;
         }
 
-        // Direct Execution Gate (>= 0.88 similarity resolved intent)
-        if (gateResult.resolvedIntent && (gateResult.resolvedIntent.confidence || 0) >= 0.88) {
+        // Direct Execution Gate (>= AutoExecMinMatch 0.68 resolved intent)
+        if (gateResult.resolvedIntent && (gateResult.resolvedIntent.confidence || 0) >= SEMANTIC_INTENT_THRESHOLD) {
           setDetectedIntent(gateResult.resolvedIntent);
           await executeIntent(gateResult.resolvedIntent);
           return;
         }
 
-        // Check if matched user routine task with >= 0.88 similarity
-        const taskMatches = await searchCommandsAndTasksWithEmbeddingGemma(clean, existingCandidates, 2);
-        if (taskMatches.length > 0 && taskMatches[0].similarity >= 0.88) {
+        // Check if matched user routine task with >= AutoExecMinMatch 0.68 similarity
+        const taskMatches = await searchCommandsAndTasksWithEmbeddingGemma(
+          clean,
+          existingCandidates,
+          2,
+          SEMANTIC_INTENT_THRESHOLD
+        );
+        if (taskMatches.length > 0 && taskMatches[0].similarity >= SEMANTIC_INTENT_THRESHOLD) {
           const matchedIntent = taskMatches[0].intent;
           setDetectedIntent(matchedIntent);
           await executeIntent(matchedIntent);
@@ -1268,6 +1290,7 @@ export function VoiceProvider({ children, onActionComplete, onStateChange }: Voi
     error,
     waveformAmplitudes,
     waveformFrequencies,
+    candidateTasks,
     startListening,
     stopListening,
     cancelListening,

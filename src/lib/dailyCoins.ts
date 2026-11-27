@@ -1,5 +1,7 @@
 "use client";
 
+import { findCatalogTaskByTitleOrUtterance } from '@/config/dailyLifeCatalog';
+
 /**
  * Returns a YYYY-MM-DD date string based strictly on local user timezones
  */
@@ -67,7 +69,10 @@ export const calculateTaskCoins = (params: {
   const catLower = (category || '').toLowerCase();
 
   // 1. Task-specific & Category-based base reward
-  let baseReward = 25;
+  const catalogMatch = findCatalogTaskByTitleOrUtterance(taskName);
+  let baseReward = catalogMatch?.coinsAwarded && catalogMatch.coinsAwarded > 0
+    ? catalogMatch.coinsAwarded
+    : 25;
 
   if (
     /\([movers]\)/i.test(taskName) ||
@@ -142,16 +147,20 @@ export const calculateTaskCoins = (params: {
 
   const rawTotal = baseReward + durationReward + fullCompletionBonus + streakBonus;
 
-  // Apply daily cap while ALWAYS guaranteeing at least 25 DM Coins for any completed task
+  const minFloor = catalogMatch?.coinsAwarded && catalogMatch.coinsAwarded > 0
+    ? Math.max(15, catalogMatch.coinsAwarded)
+    : 25;
+
+  // Apply daily cap while ALWAYS guaranteeing at least minFloor DM Coins for any completed task
   try {
     const { amount: cachedToday } = getCachedDailyCoins();
     const remainingAllowance = Math.max(0, DAILY_COIN_CAP - cachedToday);
     if (remainingAllowance <= 0) {
-      return 25; // Minimum completion reward so user never sees +0 DM Coins
+      return minFloor; // Minimum completion reward so user never sees +0 DM Coins
     }
-    return Math.max(25, Math.min(rawTotal, remainingAllowance));
+    return Math.max(minFloor, Math.min(rawTotal, remainingAllowance));
   } catch {
-    return Math.max(25, rawTotal);
+    return Math.max(minFloor, rawTotal);
   }
 };
 

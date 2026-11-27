@@ -6,6 +6,7 @@
 
 import { z } from 'zod';
 import { callTypeSafeSystemOne, createChoiceQuestion, createScoreQuestion } from '@/lib/jevClient';
+import { findCatalogTaskByTitleOrUtterance } from '@/config/dailyLifeCatalog';
 
 const SuggestTaskDetailsInputSchema = z.object({
   taskName: z.string().describe('The name of the task.'),
@@ -25,6 +26,30 @@ export async function suggestTaskDetails(input: SuggestTaskDetailsInput): Promis
   const { taskName, availableIcons, availableCategories } = input;
   if (!taskName || !taskName.trim()) {
     return { iconName: 'BrainCircuit', category: 'Work & Focus', duration: 25 };
+  }
+
+  const catalogMatch = findCatalogTaskByTitleOrUtterance(taskName);
+  if (catalogMatch && catalogMatch.domainGroup !== 'Timer & Agent Controls') {
+    const matchedIcon = availableIcons.includes(catalogMatch.icon)
+      ? catalogMatch.icon
+      : availableIcons[0] || 'BrainCircuit';
+    const catPatternMap: Record<string, RegExp> = {
+      Hydration: /hydrat|break|meal|morning|primer/i,
+      Fitness: /health|well|fit|exercise|morning|evening/i,
+      Meditation: /meditat|mindful|evening|restorer|bedtime|health|well/i,
+      Hygiene: /morning|prep|hygiene|break|meal|bedtime|wind/i,
+      Creativity: /creat|hobby|hobbies|evening|growth|skill/i,
+      Productivity: /work|focus|sprint|study|admin|execution|production/i,
+    };
+    const pat = catPatternMap[catalogMatch.category] || /work|focus/i;
+    const matchedCategory =
+      availableCategories.find((c) => pat.test(c)) || availableCategories[0] || 'Work & Focus';
+
+    return {
+      iconName: matchedIcon,
+      category: matchedCategory,
+      duration: Math.max(1, catalogMatch.durationMinutes || 5),
+    };
   }
 
   const lower = taskName.toLowerCase();

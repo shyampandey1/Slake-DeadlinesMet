@@ -124,6 +124,7 @@ function RoutinePageComponent() {
   } = useRoutineStore();
 
   const [isDialogOpen, setIsDialogOpen] = useState(false);
+  const [dialogDefaultLibrary, setDialogDefaultLibrary] = useState(false);
   const [taskToEdit, setTaskToEdit] = useState<(UserPresetTask & { category: string }) | undefined>(undefined);
   const [isGeneratingAI, setIsGeneratingAI] = useState(false);
 
@@ -166,9 +167,10 @@ function RoutinePageComponent() {
     setDaysOff(newDaysOff);
   };
 
-  const handleOpenDialog = (task?: UserPresetTask, category?: string) => {
+  const handleOpenDialog = (task?: UserPresetTask, category?: string, openLibrary: boolean = false) => {
     const initialTask = task && category ? { ...task, category } : category ? ({ category } as any) : undefined;
     setTaskToEdit(initialTask);
+    setDialogDefaultLibrary(openLibrary);
     setIsDialogOpen(true);
   };
 
@@ -877,6 +879,16 @@ function RoutinePageComponent() {
                     <Button
                       variant="outline"
                       size="sm"
+                      onClick={() => handleOpenDialog(undefined, categoriesWithColors[0]?.name, true)}
+                      className="border-primary/40 text-primary hover:bg-primary/10 rounded-xl gap-1.5"
+                    >
+                      <Plus className="w-4 h-4" />
+                      Task Library
+                    </Button>
+
+                    <Button
+                      variant="outline"
+                      size="sm"
                       onClick={() => {
                         setTunerProfileToEdit(null);
                         setIsTunerModalOpen(true);
@@ -1001,11 +1013,15 @@ function RoutinePageComponent() {
       {/* Task Dialog */}
       <AddTaskDialog
         isOpen={isDialogOpen}
-        onClose={() => setIsDialogOpen(false)}
+        onClose={() => {
+          setIsDialogOpen(false);
+          setDialogDefaultLibrary(false);
+        }}
         onSaveTask={handleSaveTask}
         onDeleteTask={(id) => handleDeleteTask(id)}
         initialTask={taskToEdit}
         categories={categoriesWithColors}
+        defaultShowLibrary={dialogDefaultLibrary}
       />
 
       {/* Interactive Routine Tuner Modal */}

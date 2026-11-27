@@ -2,6 +2,19 @@
 
 All notable changes to the DeadlinesMet (Slake) ecosystem will be documented in this file.
 
+## [2.8.2] - 2026-11-27
+
+### 155-Task Daily Life Catalog, Task List Library & Upgraded Agent DM
+- **Canonical Daily Life Catalog (`src/config/dailyLifeCatalog.ts`, `src/lib/iconMap.ts`):**
+  - Added all 155 `DL-001`–`DL-155` tasks across 15 domain groups (`140` actionable/loggable tasks + `15` timer & agent controls) and `732` utterances with exact durations, coin rewards, `0.55` HUD / `0.68` AutoExec thresholds, and speech feedback.
+- **Task List & Routine Builder Upgrades (`TaskForm.tsx`, `AddTaskDialog.tsx`, `routine/page.tsx`):**
+  - Added a searchable **Daily Life Task Library (140)** with 14 domain filters, 1-tap Start, 1-tap Quick Log (`+Coins`), and live Custom Task autocomplete.
+  - Updated `categorization.ts`, `suggest-task-details.ts`, and `dailyCoins.ts` for deterministic catalog-first classification and coin calculation.
+- **Agent DM Voice & Semantic Search (`AgentDM.tsx`, `useVoiceController.tsx`, `semanticGate.ts`, `voiceCommandDictionary.ts`, `voice.ts`, `api/voice/intent/route.ts`):**
+  - Integrated all 732 utterances into `JEV_VOICE_DATASET`, aligned `0.55` HUD / `0.68` AutoExec semantic thresholds, fixed `TASK_LOG_QUICK` handling for `"take medicine"` / `"take out trash"`, and added a 15-domain interactive directory inside Agent DM.
+- **In-App Changelog (`HamburgerMenu.tsx`, `AuthWrapper.tsx`):**
+  - Updated **What's New** to `v3.2`.
+
 ## [2.8.1] - 2026-11-27
 
 ### Timer Sync, Reformers Auth Stability, Push Reliability & Theme Consistency

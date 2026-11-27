@@ -1,7 +1,7 @@
 "use client";
 
-import React, { useState, useEffect } from "react";
-import { motion, AnimatePresence } from "framer-motion";
+import React, { useState, useEffect, useMemo } from "react";
+import { motion } from "framer-motion";
 import {
   Mic,
   MicOff,
@@ -12,27 +12,70 @@ import {
   X,
   Clock,
   Droplets,
-  Dumbbell,
   BrainCircuit,
   GripVertical,
   Search,
   CornerDownLeft,
-  Eye,
+  StretchHorizontal,
+  Pill,
+  Play,
+  Zap,
+  Coins,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { useVoiceController } from "@/hooks/useVoiceController";
-import { useTasks } from "@/hooks/useFirestore";
 import {
   searchCommandsAndTasksWithEmbeddingGemma,
   SemanticSearchMatch,
+  SEMANTIC_HUD_MIN_MATCH,
 } from "@/lib/semanticGate";
+import {
+  DAILY_LIFE_CATALOG,
+  DAILY_LIFE_DOMAIN_GROUPS,
+  DailyLifeDomainGroup,
+  DailyLifeTaskSpec,
+  searchDailyLifeCatalog,
+} from "@/config/dailyLifeCatalog";
+import { getTaskIcon } from "@/lib/iconMap";
+import type { VoiceIntentPayload } from "@/types/voice";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { Badge } from "@/components/ui/badge";
+import { ScrollArea } from "@/components/ui/scroll-area";
+
+function buildIntentFromCatalogSpec(spec: DailyLifeTaskSpec): VoiceIntentPayload {
+  const firstUtterance = spec.utterances[0] || "";
+  const override = spec.utteranceActionOverrides?.[firstUtterance.toLowerCase()];
+  const hasDuration = spec.durationMinutes > 0;
+
+  return {
+    taskId: spec.taskId,
+    domainGroup: spec.domainGroup,
+    action: spec.intent,
+    actionType: override?.actionType || spec.actionType,
+    taskName:
+      spec.intent === "TASK_CREATE" || spec.intent === "TASK_LOG_QUICK"
+        ? spec.taskTitle
+        : undefined,
+    category: spec.category,
+    durationMinutes: spec.durationMinutes,
+    durationSeconds: hasDuration ? spec.durationMinutes * 60 : undefined,
+    coinsAwarded: spec.coinsAwarded,
+    earnedCoins: spec.coinsAwarded,
+    extendMinutes: spec.actionType === "EXTEND" ? spec.durationMinutes : undefined,
+    intervalMinutes: spec.actionType === "SET_INTERVAL" ? spec.durationMinutes : undefined,
+    sensorType: override?.sensorType,
+    sensorState: override?.sensorState,
+    speechFeedback: spec.speechFeedback,
+    confidence: 1.0,
+  };
+}
 
 export default function AgentDM() {
   const [modalOpen, setModalOpen] = useState(false);
   const [nlQuery, setNlQuery] = useState("");
+  const [selectedDomain, setSelectedDomain] = useState<DailyLifeDomainGroup | "ALL">("ALL");
   const [semanticMatches, setSemanticMatches] = useState<SemanticSearchMatch[]>([]);
   const constraintsRef = React.useRef<HTMLDivElement>(null);
 
@@ -54,12 +97,11 @@ export default function AgentDM() {
     executeIntent,
     processTextCommand,
     waveformFrequencies,
+    candidateTasks,
     error,
   } = useVoiceController();
 
-  const { tasks } = useTasks();
-
-  // Live EmbeddingGemma semantic search when user types in the Agent DM modal
+  // Live EmbeddingGemma semantic search (>= HudMinMatch 0.55) when user types in Agent DM modal
   useEffect(() => {
     let active = true;
     const trimmed = nlQuery.trim();
@@ -70,20 +112,33 @@ export default function AgentDM() {
 
     const timer = setTimeout(async () => {
       try {
-        const matches = await searchCommandsAndTasksWithEmbeddingGemma(trimmed, tasks || [], 4);
+        const matches = await searchCommandsAndTasksWithEmbeddingGemma(
+          trimmed,
+          candidateTasks || [],
+          8,
+          SEMANTIC_HUD_MIN_MATCH
+        );
         if (active) {
           setSemanticMatches(matches);
         }
       } catch {
         if (active) setSemanticMatches([]);
       }
-    }, 120);
+    }, 100);
 
     return () => {
       active = false;
       clearTimeout(timer);
     };
-  }, [nlQuery, tasks]);
+  }, [nlQuery, candidateTasks]);
+
+  // Filtered view of all 155 DL-001..DL-155 tasks & controls
+  const filteredCatalog = useMemo(() => {
+    return searchDailyLifeCatalog(nlQuery, {
+      domainGroup: selectedDomain,
+      tasksOnly: false,
+    });
+  }, [nlQuery, selectedDomain]);
 
   // If user taps the mic or HUD pill while speaking, interrupt and transition to LISTENING
   const handlePillClick = () => {
@@ -92,7 +147,7 @@ export default function AgentDM() {
       startListening();
     } else if (isListening) {
       stopListening();
-    } else if (agentState === 'IDLE') {
+    } else if (agentState === "IDLE") {
       startListening();
     } else {
       setModalOpen(true);
@@ -100,12 +155,14 @@ export default function AgentDM() {
   };
 
   const quickActions = [
-    { label: "Drink Water (1m)", icon: Droplets, phrase: "drink a glass of water" },
-    { label: "Eye Exercise (2m)", icon: Eye, phrase: "eye strain exercise" },
-    { label: "Log Water (+25 DM)", icon: Droplets, phrase: "log water" },
-    { label: "Bed Made (+25 DM)", icon: CheckCircle2, phrase: "bed made" },
-    { label: "Meditation 10m", icon: BrainCircuit, phrase: "start meditation" },
-    { label: "Deep Work 45m", icon: Clock, phrase: "start deep work" },
+    { label: "Drink Water (1m)", icon: Droplets, phrase: "drink water" },
+    { label: "Log Water (+15 SC)", icon: Droplets, phrase: "log water" },
+    { label: "Bed Made (+15 SC)", icon: CheckCircle2, phrase: "bed made" },
+    { label: "Take Meds (+15 SC)", icon: Pill, phrase: "take medicine" },
+    { label: "Desk Stretch (5m)", icon: StretchHorizontal, phrase: "desk stretch" },
+    { label: "Meditation (10m)", icon: BrainCircuit, phrase: "start meditation" },
+    { label: "Pomodoro (25m)", icon: Clock, phrase: "start pomodoro" },
+    { label: "Deep Work (45m)", icon: Zap, phrase: "deep work" },
   ];
 
   // Derive audio-reactive frequencies (16 equalizer bars)
@@ -146,7 +203,7 @@ export default function AgentDM() {
             )}
           >
             {/* Drag Handle Grip */}
-            <div 
+            <div
               className="text-primary/60 hover:text-primary cursor-grab active:cursor-grabbing py-1 pr-1 flex items-center"
               title="Drag to reposition Agent DM anywhere"
             >
@@ -160,7 +217,7 @@ export default function AgentDM() {
             >
               {/* Status Indicator Icon */}
               <div className="relative flex items-center justify-center">
-                {agentState === 'IDLE' && (
+                {agentState === "IDLE" && (
                   <div className="flex items-center gap-2">
                     <span className="relative flex h-2.5 w-2.5">
                       {isModelWarming && (
@@ -172,7 +229,7 @@ export default function AgentDM() {
                   </div>
                 )}
 
-                {agentState === 'LISTENING' && (
+                {agentState === "LISTENING" && (
                   <motion.div
                     animate={{ scale: [1, 1.25, 1] }}
                     transition={{ repeat: Infinity, duration: 1.1 }}
@@ -180,7 +237,7 @@ export default function AgentDM() {
                   />
                 )}
 
-                {agentState === 'THINKING' && (
+                {agentState === "THINKING" && (
                   <motion.div
                     animate={{ rotate: 360 }}
                     transition={{ repeat: Infinity, duration: 1, ease: "linear" }}
@@ -188,18 +245,18 @@ export default function AgentDM() {
                   />
                 )}
 
-                {agentState === 'EXECUTING' && (
+                {agentState === "EXECUTING" && (
                   <CheckCircle2 className="w-4 h-4 text-primary animate-bounce" />
                 )}
 
-                {agentState === 'SPEAKING' && (
+                {agentState === "SPEAKING" && (
                   <Volume2 className="w-4 h-4 text-primary animate-pulse" />
                 )}
               </div>
 
               {/* Central Label & Dynamic Waveform Equalizer */}
               <div className="flex items-center gap-2">
-                {agentState === 'IDLE' && (
+                {agentState === "IDLE" && (
                   <div className="flex items-center gap-1.5">
                     <span className="text-xs font-black tracking-wider uppercase bg-gradient-to-r from-amber-400 to-amber-200 bg-clip-text text-transparent font-headline">
                       Agent DM
@@ -217,7 +274,7 @@ export default function AgentDM() {
                   </div>
                 )}
 
-                {agentState === 'LISTENING' && (
+                {agentState === "LISTENING" && (
                   <div className="flex items-center gap-2">
                     <span className="text-xs font-bold text-amber-300 font-mono tracking-wide">
                       {transcript ? (
@@ -235,7 +292,7 @@ export default function AgentDM() {
                         return (
                           <div
                             key={idx}
-                            style={{ height: barHeight + 'px' }}
+                            style={{ height: barHeight + "px" }}
                             className="w-[2.5px] bg-gradient-to-t from-primary to-amber-300 rounded-full transition-[height] duration-75 ease-out shadow-[0_0_8px_rgba(245,197,66,0.5)]"
                           />
                         );
@@ -244,31 +301,30 @@ export default function AgentDM() {
                   </div>
                 )}
 
-                {agentState === 'THINKING' && (
+                {agentState === "THINKING" && (
                   <span className="text-xs font-bold text-blue-300 font-mono tracking-wide animate-pulse">
                     EmbeddingGemma...
                   </span>
                 )}
 
-                {agentState === 'EXECUTING' && (
+                {agentState === "EXECUTING" && (
                   <span className="text-xs font-bold text-amber-300 font-mono tracking-wide">
                     Executing...
                   </span>
                 )}
 
-                {agentState === 'SPEAKING' && (
+                {agentState === "SPEAKING" && (
                   <div className="flex items-center gap-2.5">
                     <span className="text-xs font-bold text-amber-300 font-mono tracking-wide">
                       Agent DM
                     </span>
-                    {/* Real-time Audio-Reactive Frequency Equalizer Bars */}
                     <div className="flex items-center gap-[2.5px] h-5 px-1">
                       {activeFrequencies.map((freq, idx) => {
                         const barHeight = Math.max(4, Math.min(22, Math.round(freq * 22)));
                         return (
                           <div
                             key={idx}
-                            style={{ height: barHeight + 'px' }}
+                            style={{ height: barHeight + "px" }}
                             className="w-[2.5px] bg-gradient-to-t from-primary to-amber-300 rounded-full transition-[height] duration-75 ease-out shadow-[0_0_8px_rgba(245,197,66,0.5)]"
                           />
                         );
@@ -340,14 +396,19 @@ export default function AgentDM() {
 
       {/* Expanded Interactive Command Modal */}
       <Dialog open={modalOpen} onOpenChange={setModalOpen}>
-        <DialogContent className="bg-slate-950/95 border border-primary/30 text-white p-6 rounded-3xl backdrop-blur-2xl shadow-2xl sm:max-w-md">
-          <DialogHeader>
-            <DialogTitle className="flex items-center gap-2 font-headline text-lg text-primary">
-              <Sparkles className="w-5 h-5 text-primary" />
-              Agent DM • Voice & Semantic Search HUD
+        <DialogContent className="bg-slate-950/95 border border-primary/30 text-white p-5 sm:p-6 rounded-3xl backdrop-blur-2xl shadow-2xl sm:max-w-2xl max-h-[88vh] flex flex-col overflow-hidden">
+          <DialogHeader className="shrink-0">
+            <DialogTitle className="flex items-center justify-between gap-2 font-headline text-lg text-primary pr-6">
+              <span className="flex items-center gap-2">
+                <Sparkles className="w-5 h-5 text-primary" />
+                Agent DM • Voice &amp; Semantic Search HUD
+              </span>
+              <Badge variant="outline" className="text-[10px] font-mono border-primary/30 text-primary bg-primary/10">
+                {DAILY_LIFE_CATALOG.length} Commands
+              </Badge>
             </DialogTitle>
             <DialogDescription className="text-slate-400 text-xs flex flex-wrap items-center justify-between gap-1">
-              <span>Client-Side EmbeddingGemma & JEV TypeSafe Engine.</span>
+              <span>Client-Side EmbeddingGemma (HUD ≥55% • AutoExec ≥68%) &amp; JEV Engine.</span>
               {isModelWarming ? (
                 <span className="text-[10px] text-amber-300 font-mono flex items-center gap-1">
                   <span className="w-1.5 h-1.5 rounded-full bg-amber-400 animate-pulse" />
@@ -362,23 +423,25 @@ export default function AgentDM() {
             </DialogDescription>
           </DialogHeader>
 
-          <div className="space-y-4 pt-2">
+          <div className="flex-1 min-h-0 flex flex-col gap-3.5 pt-1 overflow-hidden">
             {/* Live Transcript / Speech Feedback */}
-            <div className="p-3.5 rounded-2xl bg-white/5 border border-white/10 space-y-2">
+            <div className="p-3 rounded-2xl bg-white/5 border border-white/10 space-y-1 shrink-0">
               <div className="flex items-center justify-between text-[11px] text-slate-400 uppercase font-mono tracking-wider">
                 <span>Active Speech Status</span>
                 <span className="text-primary font-bold">{agentState}</span>
               </div>
-              <p className="text-sm font-medium text-slate-200 min-h-[24px] italic">
-                {transcript ? '"' + transcript + '"' : detectedIntent?.speechFeedback || "Ready for voice or natural language command..."}
+              <p className="text-xs sm:text-sm font-medium text-slate-200 min-h-[20px] italic truncate">
+                {transcript
+                  ? '"' + transcript + '"'
+                  : detectedIntent?.speechFeedback || "Ready for voice or natural language command..."}
               </p>
             </div>
 
             {/* EmbeddingGemma Natural Language Command & Task Search */}
-            <div className="space-y-2">
+            <div className="space-y-2 shrink-0">
               <span className="text-[11px] font-bold uppercase tracking-wider text-primary/90 font-mono flex items-center gap-1.5">
                 <Search className="w-3 h-3" />
-                EmbeddingGemma Natural Language Search
+                EmbeddingGemma Natural Language &amp; Catalog Search
               </span>
               <form
                 onSubmit={(e) => {
@@ -394,77 +457,230 @@ export default function AgentDM() {
                 <Input
                   value={nlQuery}
                   onChange={(e) => setNlQuery(e.target.value)}
-                  placeholder="e.g. drink a glass of water, rest my eyes, meditate..."
+                  placeholder="Try: make chai, leetcode sprint, take medicine, wash dishes, mute audio..."
                   className="bg-white/5 border-white/15 text-xs text-white placeholder:text-slate-500 h-9 rounded-xl focus-visible:ring-primary/50"
                 />
+                {nlQuery && (
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="sm"
+                    onClick={() => setNlQuery("")}
+                    className="h-9 px-2.5 rounded-xl text-slate-400 hover:text-white hover:bg-white/10"
+                    title="Clear search"
+                  >
+                    <X className="w-3.5 h-3.5" />
+                  </Button>
+                )}
                 <Button
                   type="submit"
                   size="sm"
-                  className="h-9 px-3 rounded-xl bg-primary hover:bg-primary/90 text-slate-950 font-bold text-xs gap-1"
+                  className="h-9 px-3 rounded-xl bg-primary hover:bg-primary/90 text-slate-950 font-bold text-xs gap-1 shrink-0"
                 >
                   Run <CornerDownLeft className="w-3 h-3" />
                 </Button>
               </form>
 
               {semanticMatches.length > 0 && (
-                <div className="space-y-1.5 pt-1">
-                  {semanticMatches.map((m, idx) => (
-                    <button
-                      key={idx}
-                      type="button"
-                      onClick={() => {
-                        setNlQuery("");
-                        setModalOpen(false);
-                        executeIntent(m.intent);
-                      }}
-                      className="w-full flex items-center justify-between px-3 py-1.5 rounded-xl bg-primary/10 hover:bg-primary/20 border border-primary/25 text-left transition-colors"
-                    >
-                      <div className="min-w-0">
-                        <p className="text-xs font-bold text-amber-200 truncate">{m.label}</p>
-                        <p className="text-[10px] text-slate-400 truncate">{m.intent.speechFeedback}</p>
-                      </div>
-                      <span className="text-[10px] font-mono text-primary bg-primary/10 px-2 py-0.5 rounded-full shrink-0 ml-2">
-                        {Math.round(m.similarity * 100)}% match
-                      </span>
-                    </button>
-                  ))}
+                <div className="space-y-1.5 pt-1 max-h-36 overflow-y-auto pr-1">
+                  {semanticMatches.map((m, idx) => {
+                    const pct = Math.round(m.similarity * 100);
+                    const isAutoExec = m.similarity >= (m.autoExecMinMatch ?? 0.68);
+                    return (
+                      <button
+                        key={idx}
+                        type="button"
+                        onClick={() => {
+                          setNlQuery("");
+                          setModalOpen(false);
+                          executeIntent(m.intent);
+                        }}
+                        className="w-full flex items-center justify-between px-3 py-1.5 rounded-xl bg-primary/10 hover:bg-primary/20 border border-primary/25 text-left transition-colors"
+                      >
+                        <div className="min-w-0 flex-1">
+                          <div className="flex items-center gap-1.5 min-w-0">
+                            {m.taskId && (
+                              <span className="text-[9px] font-mono px-1.5 py-0.5 rounded bg-white/10 text-slate-300 shrink-0">
+                                {m.taskId}
+                              </span>
+                            )}
+                            <p className="text-xs font-bold text-amber-200 truncate">{m.label}</p>
+                            {m.intent.action === "TASK_LOG_QUICK" && m.intent.coinsAwarded ? (
+                              <span className="text-[9px] font-mono text-emerald-300 shrink-0">
+                                +{m.intent.coinsAwarded} SC
+                              </span>
+                            ) : null}
+                          </div>
+                          <p className="text-[10px] text-slate-400 truncate">
+                            {m.domainGroup ? `${m.domainGroup} • ` : ""}
+                            {m.intent.speechFeedback}
+                          </p>
+                        </div>
+                        <span
+                          className={cn(
+                            "text-[10px] font-mono px-2 py-0.5 rounded-full shrink-0 ml-2",
+                            isAutoExec
+                              ? "text-emerald-300 bg-emerald-500/15 border border-emerald-500/30"
+                              : "text-primary bg-primary/10"
+                          )}
+                        >
+                          {pct}% match
+                        </span>
+                      </button>
+                    );
+                  })}
                 </div>
               )}
             </div>
 
-            {/* Quick Action Chips */}
-            <div className="space-y-2">
-              <span className="text-[11px] font-bold uppercase tracking-wider text-slate-400 font-mono">
-                Instant Voice Commands
-              </span>
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                {quickActions.map((action, i) => (
-                  <Button
-                    key={i}
-                    variant="outline"
-                    size="sm"
-                    onClick={() => {
-                      setModalOpen(false);
-                      processTextCommand(action.phrase);
-                    }}
-                    className="justify-start gap-2 h-9 text-xs bg-white/5 border-white/10 hover:border-primary/50 hover:bg-primary/10 text-slate-200 hover:text-white"
+            {/* Pinned Instant Quick Actions */}
+            {!nlQuery.trim() && (
+              <div className="space-y-1.5 shrink-0">
+                <span className="text-[11px] font-bold uppercase tracking-wider text-slate-400 font-mono">
+                  Instant Quick Actions
+                </span>
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5">
+                  {quickActions.map((action, i) => (
+                    <Button
+                      key={i}
+                      variant="outline"
+                      size="sm"
+                      onClick={() => {
+                        setModalOpen(false);
+                        processTextCommand(action.phrase);
+                      }}
+                      className="justify-start gap-1.5 h-8 px-2.5 text-[11px] bg-white/5 border-white/10 hover:border-primary/50 hover:bg-primary/10 text-slate-200 hover:text-white rounded-xl"
+                    >
+                      <action.icon className="w-3.5 h-3.5 text-primary shrink-0" />
+                      <span className="truncate">{action.label}</span>
+                    </Button>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            {/* Complete 15-Domain Catalog Browser (DL-001 through DL-155) */}
+            <div className="flex-1 min-h-0 flex flex-col gap-2">
+              <div className="flex items-center justify-between gap-2 shrink-0">
+                <span className="text-[11px] font-bold uppercase tracking-wider text-slate-400 font-mono">
+                  Daily Life &amp; Agent Directory ({filteredCatalog.length})
+                </span>
+                <span className="text-[10px] text-slate-500 font-mono">
+                  Click any task to start or quick-log
+                </span>
+              </div>
+
+              {/* Domain Filter Chips */}
+              <div className="flex items-center gap-1.5 overflow-x-auto pb-1 scrollbar-hide shrink-0">
+                <button
+                  type="button"
+                  onClick={() => setSelectedDomain("ALL")}
+                  className={cn(
+                    "px-2.5 py-1 rounded-full text-[11px] font-medium whitespace-nowrap transition-colors border",
+                    selectedDomain === "ALL"
+                      ? "bg-primary text-slate-950 border-primary font-bold"
+                      : "bg-white/5 text-slate-300 border-white/10 hover:border-primary/40"
+                  )}
+                >
+                  All ({DAILY_LIFE_CATALOG.length})
+                </button>
+                {DAILY_LIFE_DOMAIN_GROUPS.map((group) => (
+                  <button
+                    key={group}
+                    type="button"
+                    onClick={() => setSelectedDomain(group)}
+                    className={cn(
+                      "px-2.5 py-1 rounded-full text-[11px] font-medium whitespace-nowrap transition-colors border",
+                      selectedDomain === group
+                        ? "bg-primary text-slate-950 border-primary font-bold"
+                        : "bg-white/5 text-slate-300 border-white/10 hover:border-primary/40"
+                    )}
                   >
-                    <action.icon className="w-3.5 h-3.5 text-primary shrink-0" />
-                    <span className="truncate">{action.label}</span>
-                  </Button>
+                    {group}
+                  </button>
                 ))}
               </div>
+
+              {/* Scrollable Catalog List */}
+              <ScrollArea className="flex-1 min-h-[150px] rounded-2xl border border-white/10 bg-white/[0.03] p-2">
+                <div className="space-y-1.5 pr-2">
+                  {filteredCatalog.length === 0 ? (
+                    <p className="text-xs text-slate-400 text-center py-6">
+                      No catalog items match "{nlQuery}". Press Run to execute as a custom command.
+                    </p>
+                  ) : (
+                    filteredCatalog.map((item) => {
+                      const ItemIcon = getTaskIcon(item.icon, Sparkles);
+                      const isQuickLog = item.intent === "TASK_LOG_QUICK";
+                      const isControl = item.domainGroup === "Timer & Agent Controls";
+                      return (
+                        <button
+                          key={item.taskId}
+                          type="button"
+                          onClick={() => {
+                            setNlQuery("");
+                            setModalOpen(false);
+                            executeIntent(buildIntentFromCatalogSpec(item));
+                          }}
+                          className="w-full flex items-center justify-between gap-2.5 px-3 py-2 rounded-xl bg-white/[0.03] hover:bg-primary/15 border border-white/10 hover:border-primary/40 text-left transition-all group"
+                        >
+                          <div className="flex items-center gap-2.5 min-w-0 flex-1">
+                            <div className="h-7 w-7 rounded-lg bg-primary/10 border border-primary/20 flex items-center justify-center shrink-0">
+                              <ItemIcon className="w-3.5 h-3.5 text-primary" />
+                            </div>
+                            <div className="min-w-0 flex-1">
+                              <div className="flex items-center gap-1.5 min-w-0">
+                                <span className="text-[9px] font-mono text-slate-400 shrink-0">
+                                  {item.taskId}
+                                </span>
+                                <span className="text-xs font-semibold text-slate-100 truncate">
+                                  {item.taskTitle}
+                                </span>
+                              </div>
+                              <p className="text-[10px] text-slate-400 truncate">
+                                "{item.utterances[0]}" • {item.domainGroup}
+                              </p>
+                            </div>
+                          </div>
+
+                          <div className="flex items-center gap-1.5 shrink-0">
+                            {item.coinsAwarded > 0 && (
+                              <span className="text-[10px] font-mono text-amber-300 bg-amber-500/10 border border-amber-500/20 px-1.5 py-0.5 rounded-full flex items-center gap-0.5">
+                                <Coins className="w-2.5 h-2.5" />+{item.coinsAwarded}
+                              </span>
+                            )}
+                            {isQuickLog ? (
+                              <span className="text-[10px] font-bold text-emerald-300 bg-emerald-500/15 border border-emerald-500/30 px-2 py-0.5 rounded-full">
+                                Quick Log
+                              </span>
+                            ) : isControl ? (
+                              <span className="text-[10px] font-bold text-sky-300 bg-sky-500/15 border border-sky-500/30 px-2 py-0.5 rounded-full">
+                                {item.durationMinutes > 0 ? `+${item.durationMinutes}m` : "Control"}
+                              </span>
+                            ) : (
+                              <span className="text-[10px] font-bold text-primary bg-primary/15 border border-primary/30 px-2 py-0.5 rounded-full flex items-center gap-1">
+                                <Play className="w-2.5 h-2.5 fill-current" />
+                                {item.durationMinutes}m
+                              </span>
+                            )}
+                          </div>
+                        </button>
+                      );
+                    })
+                  )}
+                </div>
+              </ScrollArea>
             </div>
 
             {/* Controller Action Buttons */}
-            <div className="flex gap-2 pt-2">
+            <div className="flex gap-2 pt-1 shrink-0">
               <Button
                 onClick={() => {
                   if (isListening) stopListening();
                   else startListening();
                 }}
                 className={cn(
-                  "flex-1 font-bold h-11 text-xs gap-2 rounded-xl transition-all",
+                  "flex-1 font-bold h-10 text-xs gap-2 rounded-xl transition-all",
                   isListening
                     ? "bg-red-500/20 hover:bg-red-500/30 text-red-300 border border-red-500/40"
                     : "bg-primary hover:bg-primary/90 text-slate-950 shadow-[0_0_20px_rgba(245,197,66,0.3)]"
@@ -483,14 +699,14 @@ export default function AgentDM() {
               <Button
                 variant="outline"
                 onClick={() => setModalOpen(false)}
-                className="h-11 px-4 text-xs font-bold rounded-xl border-white/10 hover:bg-white/10"
+                className="h-10 px-4 text-xs font-bold rounded-xl border-white/10 hover:bg-white/10"
               >
                 Close
               </Button>
             </div>
 
             {error && (
-              <p className="text-xs text-red-400 font-medium bg-red-500/10 px-3 py-1.5 rounded-lg border border-red-500/20">
+              <p className="text-xs text-red-400 font-medium bg-red-500/10 px-3 py-1.5 rounded-lg border border-red-500/20 shrink-0">
                 {error}
               </p>
             )}
