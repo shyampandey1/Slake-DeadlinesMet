@@ -396,7 +396,7 @@ export default function AgentDM() {
 
       {/* Expanded Interactive Command Modal */}
       <Dialog open={modalOpen} onOpenChange={setModalOpen}>
-        <DialogContent className="bg-slate-950/95 border border-primary/30 text-white p-5 sm:p-6 rounded-3xl backdrop-blur-2xl shadow-2xl sm:max-w-2xl max-h-[88vh] flex flex-col overflow-hidden">
+        <DialogContent className="bg-slate-950/95 border border-primary/30 text-white p-4 sm:p-6 rounded-3xl backdrop-blur-2xl shadow-2xl w-[95vw] sm:max-w-2xl max-h-[90dvh] !flex flex-col gap-3 overflow-hidden">
           <DialogHeader className="shrink-0">
             <DialogTitle className="flex items-center justify-between gap-2 font-headline text-lg text-primary pr-6">
               <span className="flex items-center gap-2">
@@ -423,7 +423,7 @@ export default function AgentDM() {
             </DialogDescription>
           </DialogHeader>
 
-          <div className="flex-1 min-h-0 flex flex-col gap-3.5 pt-1 overflow-hidden">
+          <div className="flex-1 min-h-0 overflow-y-auto pr-1 space-y-3.5 pt-1">
             {/* Live Transcript / Speech Feedback */}
             <div className="p-3 rounded-2xl bg-white/5 border border-white/10 space-y-1 shrink-0">
               <div className="flex items-center justify-between text-[11px] text-slate-400 uppercase font-mono tracking-wider">
@@ -560,7 +560,7 @@ export default function AgentDM() {
             )}
 
             {/* Complete 15-Domain Catalog Browser (DL-001 through DL-155) */}
-            <div className="flex-1 min-h-0 flex flex-col gap-2">
+            <div className="flex flex-col gap-2">
               <div className="flex items-center justify-between gap-2 shrink-0">
                 <span className="text-[11px] font-bold uppercase tracking-wider text-slate-400 font-mono">
                   Daily Life &amp; Agent Directory ({filteredCatalog.length})
@@ -602,7 +602,7 @@ export default function AgentDM() {
               </div>
 
               {/* Scrollable Catalog List */}
-              <ScrollArea className="flex-1 min-h-[150px] rounded-2xl border border-white/10 bg-white/[0.03] p-2">
+              <ScrollArea className="h-[220px] sm:h-[260px] w-full rounded-2xl border border-white/10 bg-white/[0.03] p-2">
                 <div className="space-y-1.5 pr-2">
                   {filteredCatalog.length === 0 ? (
                     <p className="text-xs text-slate-400 text-center py-6">
@@ -671,9 +671,11 @@ export default function AgentDM() {
                 </div>
               </ScrollArea>
             </div>
+          </div>
 
-            {/* Controller Action Buttons */}
-            <div className="flex gap-2 pt-1 shrink-0">
+          {/* Controller Action Buttons */}
+          <div className="shrink-0 pt-2 border-t border-white/10 space-y-2">
+            <div className="flex gap-2">
               <Button
                 onClick={() => {
                   if (isListening) stopListening();
@@ -706,7 +708,7 @@ export default function AgentDM() {
             </div>
 
             {error && (
-              <p className="text-xs text-red-400 font-medium bg-red-500/10 px-3 py-1.5 rounded-lg border border-red-500/20 shrink-0">
+              <p className="text-xs text-red-400 font-medium bg-red-500/10 px-3 py-1.5 rounded-lg border border-red-500/20">
                 {error}
               </p>
             )}
