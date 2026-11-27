@@ -141,7 +141,7 @@ export default function AuthWrapper({ children }: AuthWrapperProps) {
           {/* Heading */}
           <h2 className="text-xl font-black font-headline tracking-wider text-white mb-2 flex items-center gap-1.5 justify-center">
             <Terminal className="h-4.5 w-4.5 text-primary" />
-            SLAKE ENGINE
+            REFORMERS ENGINE
           </h2>
 
           {/* Dynamic Status message text with fade keyframe */}
