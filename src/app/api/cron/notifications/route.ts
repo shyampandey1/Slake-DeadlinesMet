@@ -132,7 +132,8 @@ function formatDateInTimeZone(dateInput: any, timeZone: string): string | null {
 async function sendWebPush(
   userDocRef: admin.firestore.DocumentReference,
   tokens: string[],
-  payload: PushPayload
+  payload: PushPayload,
+  currentSingleToken?: string
 ): Promise<{ successCount: number; failureCount: number; errors: string[] }> {
   if (tokens.length === 0) {
     return { successCount: 0, failureCount: 0, errors: [] };
@@ -223,12 +224,13 @@ async function sendWebPush(
     });
 
     if (badTokens.length > 0) {
-      await userDocRef
-        .update({
-          fcmTokens: admin.firestore.FieldValue.arrayRemove(...badTokens),
-          fcmToken: admin.firestore.FieldValue.delete(),
-        })
-        .catch(() => {});
+      const cleanupUpdate: Record<string, any> = {
+        fcmTokens: admin.firestore.FieldValue.arrayRemove(...badTokens),
+      };
+      if (currentSingleToken && badTokens.includes(currentSingleToken)) {
+        cleanupUpdate.fcmToken = admin.firestore.FieldValue.delete();
+      }
+      await userDocRef.update(cleanupUpdate).catch(() => {});
     }
   }
 
@@ -540,7 +542,7 @@ export async function GET(req: Request) {
                   type: 'TIMER',
                   tag: 'timer-done',
                   extraData: { taskName: taskTitle },
-                });
+                }, uData.fcmToken);
 
                 totalSent += sendRes.successCount;
                 totalFailed += sendRes.failureCount;
@@ -548,14 +550,23 @@ export async function GET(req: Request) {
                   errorsSample.push(...sendRes.errors.slice(0, 2));
                 }
 
-                if (sendRes.successCount > 0) {
+                const isStaleExpired = now.getTime() - expectedEndTime > 15 * 60 * 1000;
+                if (sendRes.successCount > 0 || isStaleExpired) {
                   await sessionDoc.ref.update({
-                    notified: true,
+                    notified: sendRes.successCount > 0,
                     status: 'finished',
                     updatedAt: admin.firestore.FieldValue.serverTimestamp(),
                   });
-                  results.push({ uid, type: 'timer_complete', taskName: taskTitle });
+                  if (sendRes.successCount > 0) {
+                    results.push({ uid, type: 'timer_complete', taskName: taskTitle });
+                  }
                 }
+              } else {
+                // Close stale running session without tokens so routine nudges are not blocked
+                await sessionDoc.ref.update({
+                  status: 'finished',
+                  updatedAt: admin.firestore.FieldValue.serverTimestamp(),
+                });
               }
             }
           }
@@ -601,8 +612,13 @@ export async function GET(req: Request) {
         try {
           const userActiveSessionSnap = await db.collection('active_sessions').doc(uid).get();
           const activeSessionData = userActiveSessionSnap.data();
+          const activeExpectedEnd = typeof activeSessionData?.expectedEndTime === 'number'
+            ? activeSessionData.expectedEndTime
+            : 0;
           const isCurrentlyFocusing =
-            userActiveSessionSnap.exists && activeSessionData?.status === 'running';
+            userActiveSessionSnap.exists &&
+            activeSessionData?.status === 'running' &&
+            (activeExpectedEnd === 0 || activeExpectedEnd > now.getTime());
 
           if (!isCurrentlyFocusing) {
             const routineTasks = await resolveUserRoutineTasks(uid, userData, db);
@@ -648,7 +664,7 @@ export async function GET(req: Request) {
                   startTime: task.startTime,
                   duration: task.duration.toString(),
                 },
-              });
+              }, userData.fcmToken);
 
               totalSent += sendRes.successCount;
               totalFailed += sendRes.failureCount;
@@ -721,7 +737,7 @@ export async function GET(req: Request) {
                 type: 'CALENDAR',
                 tag: `event-${eventDoc.id}`,
                 extraData: { eventId: eventDoc.id },
-              });
+              }, userData.fcmToken);
 
               totalSent += sendRes.successCount;
               totalFailed += sendRes.failureCount;
@@ -743,11 +759,11 @@ export async function GET(req: Request) {
       }
 
       // -----------------------------------------------------------------------
-      // 2C. HYDRATION REMINDERS (Deduped per glass slot/day)
+      // 2C. HYDRATION REMINDERS (Deduped per 3-hour glass slot/day)
       // -----------------------------------------------------------------------
       if (notificationSettings?.hydrationReminders) {
-        if (userLocalHour >= 9 && userLocalHour <= 21 && (userLocalHour - 9) % 3 === 0 && userLocalMinute < 20) {
-          const glassNumber = Math.floor((userLocalHour - 9) / 3) + 1;
+        if (userLocalHour >= 9 && userLocalHour <= 21) {
+          const glassNumber = Math.min(5, Math.floor((userLocalHour - 9) / 3) + 1);
           const slotKey = `hydration_${glassNumber}`;
           if (!notifiedSystemMap[slotKey]) {
             const sendRes = await sendWebPush(userDoc.ref, userTokens, {
@@ -756,7 +772,7 @@ export async function GET(req: Request) {
               url: '/',
               type: 'HYDRATION',
               tag: 'hydration-reminder',
-            });
+            }, userData.fcmToken);
             totalSent += sendRes.successCount;
             totalFailed += sendRes.failureCount;
             if (sendRes.successCount > 0) {
@@ -769,16 +785,16 @@ export async function GET(req: Request) {
       }
 
       // -----------------------------------------------------------------------
-      // 2D. MOVERS PROTOCOL REMINDERS (Deduped per day)
+      // 2D. MOVERS PROTOCOL REMINDERS (Deduped per day, resilient to cron jitter)
       // -----------------------------------------------------------------------
-      if (userLocalHour === 7 && userLocalMinute < 20 && !notifiedSystemMap['movers_morning']) {
+      if (userLocalHour >= 7 && userLocalHour <= 9 && !notifiedSystemMap['movers_morning']) {
         const sendRes = await sendWebPush(userDoc.ref, userTokens, {
           title: '🌅 MOVERS: Morning Primer',
           body: 'Start your M-O-V-E sequence: Meditation, Oxygenation, Visualization, and Exercise.',
           url: '/routine',
           type: 'MOVERS_MORNING',
           tag: 'movers-morning',
-        });
+        }, userData.fcmToken);
         totalSent += sendRes.successCount;
         totalFailed += sendRes.failureCount;
         if (sendRes.successCount > 0) {
@@ -787,7 +803,7 @@ export async function GET(req: Request) {
         }
       }
 
-      if (userLocalHour === 21 && userLocalMinute < 20 && !notifiedSystemMap['movers_evening']) {
+      if (userLocalHour >= 21 && userLocalHour <= 23 && !notifiedSystemMap['movers_evening']) {
         const bodyText =
           reformerPreference === 'evening_restorer'
             ? 'Time for your Evening Restorer: Meditation, Oxygenation, Visualization, Reading, and Scribing.'
@@ -799,7 +815,7 @@ export async function GET(req: Request) {
           url: '/routine',
           type: 'MOVERS_EVENING',
           tag: 'movers-evening',
-        });
+        }, userData.fcmToken);
         totalSent += sendRes.successCount;
         totalFailed += sendRes.failureCount;
         if (sendRes.successCount > 0) {
@@ -813,8 +829,8 @@ export async function GET(req: Request) {
       // -----------------------------------------------------------------------
       if (
         notificationSettings?.streakExpiryWarning &&
-        userLocalHour === 20 &&
-        userLocalMinute < 20 &&
+        userLocalHour >= 20 &&
+        userLocalHour <= 22 &&
         !notifiedSystemMap['streak_warning']
       ) {
         const tasksSnap = await db
@@ -838,7 +854,7 @@ export async function GET(req: Request) {
             url: '/',
             type: 'STREAK_WARNING',
             tag: 'streak-warning',
-          });
+          }, userData.fcmToken);
           totalSent += sendRes.successCount;
           totalFailed += sendRes.failureCount;
           if (sendRes.successCount > 0) {
@@ -853,8 +869,8 @@ export async function GET(req: Request) {
       // -----------------------------------------------------------------------
       if (
         notificationSettings?.dailySummary &&
-        userLocalHour === 8 &&
-        userLocalMinute < 20 &&
+        userLocalHour >= 8 &&
+        userLocalHour <= 10 &&
         !notifiedSystemMap['daily_summary']
       ) {
         const sendRes = await sendWebPush(userDoc.ref, userTokens, {
@@ -863,7 +879,7 @@ export async function GET(req: Request) {
           url: '/',
           type: 'DAILY_SUMMARY',
           tag: 'daily-summary',
-        });
+        }, userData.fcmToken);
         totalSent += sendRes.successCount;
         totalFailed += sendRes.failureCount;
         if (sendRes.successCount > 0) {

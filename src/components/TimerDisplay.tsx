@@ -125,7 +125,7 @@ export default function TimerDisplay({ taskName: rawTaskName, initialDuration, r
     isAmbientEnabled, setAmbientEnabled, selectedAmbient, setSelectedAmbient, ambientVolume, setAmbientVolume,
     isSoundtrackEnabled, setSoundtrackEnabled, selectedSoundtrack, setSelectedSoundtrack, soundtrackVolume, setSoundtrackVolume
   } = useAudioSettings();
-  const { startTimer, clearTimer, updateTimer, activeTimer, isInitialized, focusInterval: contextFocusInterval, setFocusInterval: setContextFocusInterval } = useActiveTimer();
+  const { startTimer, clearTimer, updateTimer, activeTimer, isInitialized, lastRemoteUpdateAt, focusInterval: contextFocusInterval, setFocusInterval: setContextFocusInterval } = useActiveTimer();
   const { weatherData, location } = useWeather();
   const { profileData, updateUserProfileData } = useProfile();
   const { user } = useAuth();
@@ -141,11 +141,12 @@ export default function TimerDisplay({ taskName: rawTaskName, initialDuration, r
 
   const currentTaskIdRef = useRef<string | null>(null);
 
-  // Clean forceRestart from browser history so page reload never resets a running timer
+  // Clean forceRestart and autoStart from browser history so page reload / phone unlock never resets a running timer
   useEffect(() => {
-    if (typeof window !== 'undefined' && window.location.search.includes('forceRestart=')) {
+    if (typeof window !== 'undefined' && (window.location.search.includes('forceRestart=') || window.location.search.includes('autoStart='))) {
       const url = new URL(window.location.href);
       url.searchParams.delete('forceRestart');
+      url.searchParams.delete('autoStart');
       window.history.replaceState({}, '', url.pathname + (url.searchParams.toString() ? '?' + url.searchParams.toString() : ''));
     }
   }, []);
@@ -634,6 +635,8 @@ export default function TimerDisplay({ taskName: rawTaskName, initialDuration, r
       const params = new URLSearchParams({
         task: nextTask.name,
         duration: String(nextTask.duration),
+        forceRestart: "true",
+        autoStart: "true",
       });
       if (nextTask.category) params.set("category", nextTask.category);
 
@@ -646,13 +649,13 @@ export default function TimerDisplay({ taskName: rawTaskName, initialDuration, r
       }
       if (colorVal) params.set("color", colorVal);
 
-      router.push(`/timer?${params.toString()}`);
+      router.replace(`/timer?${params.toString()}`);
     } else {
       toast({
         title: "No more tasks 🏁",
         description: "Returning to home screen.",
       });
-      router.push("/");
+      router.replace("/");
     }
   }, [taskName, userRoutine, session, updateSession, clearTimer, router, toast, presetTasks, updateTask]);
 
@@ -815,7 +818,7 @@ export default function TimerDisplay({ taskName: rawTaskName, initialDuration, r
         setIsLoadingAI(false);
       }
     } else {
-      router.push("/");
+      router.replace("/");
     }
   }, [
     clearTimer,
@@ -1551,9 +1554,38 @@ export default function TimerDisplay({ taskName: rawTaskName, initialDuration, r
 
   useEffect(() => {
     const handleVisibilityChange = () => {
-      if (document.visibilityState === 'visible' && !isPaused && !isFinished && expectedEndTimeRef.current) {
+      if (document.visibilityState !== 'visible' || isFinishedRef.current || showMotivationalDialogRef.current) return;
+
+      // Prefer live server-synced activeTimer if available
+      if (activeTimer && (activeTimer.taskName || '').toLowerCase().trim() === taskName.toLowerCase().trim()) {
+        if (activeTimer.isPaused) {
+          const pausedRem = Math.max(0, Math.round(activeTimer.timeLeftWhenPaused ?? timeRemainingRef.current));
+          setIsPaused(true);
+          expectedEndTimeRef.current = null;
+          timeRemainingRef.current = pausedRem;
+          setTimeRemaining(pausedRem);
+          return;
+        } else if (activeTimer.expectedEndTime) {
+          const now = Date.now();
+          const difference = Math.max(0, Math.round((activeTimer.expectedEndTime - now) / 1000));
+          expectedEndTimeRef.current = activeTimer.expectedEndTime;
+          timeRemainingRef.current = difference;
+          setTimeRemaining(difference);
+          if (difference <= 0) {
+            setIsFinished(true);
+            setFlashState('continuous');
+            playFinish();
+            showCompletionNotification(false);
+            clearTimer();
+          }
+          return;
+        }
+      }
+
+      if (!isPaused && !isFinished && expectedEndTimeRef.current) {
         const now = Date.now();
         const difference = Math.max(0, Math.round((expectedEndTimeRef.current - now) / 1000));
+        timeRemainingRef.current = difference;
         setTimeRemaining(difference);
         if (difference <= 0) {
           setIsFinished(true);
@@ -1566,7 +1598,62 @@ export default function TimerDisplay({ taskName: rawTaskName, initialDuration, r
     };
     document.addEventListener("visibilitychange", handleVisibilityChange);
     return () => document.removeEventListener("visibilitychange", handleVisibilityChange);
-  }, [isPaused, isFinished, playFinish, showCompletionNotification, clearTimer]);
+  }, [isPaused, isFinished, activeTimer, taskName, playFinish, showCompletionNotification, clearTimer]);
+
+  // Cross-device active_sessions live synchronization
+  useEffect(() => {
+    if (!syncComplete || !hasInitializedRef.current || lastRemoteUpdateAt === 0) return;
+    if (isFinishedRef.current || showMotivationalDialogRef.current) return;
+
+    if (!activeTimer) {
+      expectedEndTimeRef.current = null;
+      setIsPaused(true);
+      toast({
+        title: "Session Ended",
+        description: "Active timer was stopped on another device.",
+      });
+      router.replace("/");
+      return;
+    }
+
+    const sameTask = (activeTimer.taskName || "").toLowerCase().trim() === taskName.toLowerCase().trim();
+    if (!sameTask) {
+      const params = new URLSearchParams({
+        task: activeTimer.taskName,
+        duration: String(activeTimer.initialDuration || 25),
+      });
+      if (activeTimer.category) params.set("category", activeTimer.category);
+      if (activeTimer.color) params.set("color", activeTimer.color);
+      if (activeTimer.coOpSessionId) params.set("coOpSessionId", activeTimer.coOpSessionId);
+      if (activeTimer.isPaused && activeTimer.timeLeftWhenPaused !== undefined) {
+        params.set("seconds", String(Math.round(activeTimer.timeLeftWhenPaused)));
+        params.set("isPaused", "true");
+      } else if (activeTimer.expectedEndTime) {
+        params.set("expectedEndTime", String(activeTimer.expectedEndTime));
+      }
+      toast({
+        title: "Synced Active Timer 🔄",
+        description: `Switched to "${activeTimer.taskName}" running on your account.`,
+      });
+      router.replace(`/timer?${params.toString()}`);
+      return;
+    }
+
+    // Same task updated from another device (pause/resume/time drift)
+    if (activeTimer.isPaused) {
+      const rem = Math.max(0, Math.round(activeTimer.timeLeftWhenPaused ?? timeRemainingRef.current));
+      setIsPaused(true);
+      expectedEndTimeRef.current = null;
+      timeRemainingRef.current = rem;
+      setTimeRemaining(rem);
+    } else if (activeTimer.expectedEndTime) {
+      const rem = Math.max(0, Math.round((activeTimer.expectedEndTime - Date.now()) / 1000));
+      setIsPaused(false);
+      expectedEndTimeRef.current = activeTimer.expectedEndTime;
+      timeRemainingRef.current = rem;
+      setTimeRemaining(rem);
+    }
+  }, [lastRemoteUpdateAt, activeTimer, syncComplete, taskName, router, toast]);
 
   useEffect(() => {
     // Disable scrolling on the body when the timer is active
@@ -1646,6 +1733,8 @@ export default function TimerDisplay({ taskName: rawTaskName, initialDuration, r
     const params = new URLSearchParams({
       task: suggestedTask,
       duration: durationVal,
+      forceRestart: "true",
+      autoStart: "true",
     });
     
     if (categoryVal) {
@@ -1659,7 +1748,7 @@ export default function TimerDisplay({ taskName: rawTaskName, initialDuration, r
     // By setting this to false here, we prevent handleMotivationalDialogChange 
     // from potentially being called by Radix with the home redirect side effect.
     setShowMotivationalDialog(false);
-    router.push(`/timer?${params.toString()}`);
+    router.replace(`/timer?${params.toString()}`);
   }
 
   const handleInteraction = () => {
@@ -1670,7 +1759,7 @@ export default function TimerDisplay({ taskName: rawTaskName, initialDuration, r
   const handleMotivationalDialogChange = (open: boolean) => {
     setShowMotivationalDialog(open);
     if (!open) {
-      router.push('/');
+      router.replace('/');
     }
   };
 
@@ -2394,7 +2483,7 @@ export default function TimerDisplay({ taskName: rawTaskName, initialDuration, r
                         currentTaskStatus: "Idle",
                         activeSession: null
                     });
-                    router.push("/"); 
+                    router.replace("/"); 
                 }}
               >
                 Exit without saving
@@ -2494,7 +2583,7 @@ export default function TimerDisplay({ taskName: rawTaskName, initialDuration, r
               variant="outline"
               onClick={() => {
                 setShowMotivationalDialog(false);
-                router.push('/');
+                router.replace('/');
               }}
               className="w-full h-11 sm:h-12 text-sm sm:text-base font-semibold border-primary/20 hover:bg-primary/5 hover:text-primary transition-all active:scale-95"
             >

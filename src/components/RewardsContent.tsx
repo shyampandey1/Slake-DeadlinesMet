@@ -299,54 +299,32 @@ export function RewardsContent() {
               rewardName: selectedReward.name
           });
 
-          // Add to admin_notifications collection in Firestore
+          // Always notify admin server-side (writes admin_notifications, direct message, and FCM push)
           try {
-              await addDoc(collection(db, "admin_notifications"), {
-                  type: "REDEMPTION_REQUEST",
-                  title: `🎁 Redemption [${auditVerdict}]: ${selectedReward.name}`,
-                  message: `${userName} (${userEmail}) redeemed ${selectedReward.name} for ${selectedReward.credits.toLocaleString()} DM Coins. Destination: ${payload.formattedPayout}`,
-                  userId: user.uid,
-                  userName,
-                  userEmail,
-                  rewardName: selectedReward.name,
-                  creditsRedeemed: selectedReward.credits,
-                  amount: selectedReward.credits / 1000,
-                  upiId: payload.upiId,
-                  payoutMethod: payload.payoutMethod,
-                  payoutDetails: payload.payoutDetails,
-                  formattedPayout: payload.formattedPayout,
-                  trustScore,
-                  auditVerdict,
-                  timestamp: serverTimestamp(),
-                  read: false
-              });
-          } catch (e) {
-              console.error("Error creating admin_notification doc:", e);
+              fetch("/api/notify-admin-redemption", {
+                  method: "POST",
+                  headers: { "Content-Type": "application/json" },
+                  body: JSON.stringify({
+                      userId: user.uid,
+                      userName,
+                      userEmail,
+                      rewardName: selectedReward.name,
+                      amount: selectedReward.credits / 1000,
+                      creditsRedeemed: selectedReward.credits,
+                      upiId: payload.upiId,
+                      payoutMethod: payload.payoutMethod,
+                      payoutDetails: payload.payoutDetails,
+                      formattedPayout: payload.formattedPayout,
+                      trustScore,
+                      auditVerdict,
+                      auditReasoning
+                  })
+              }).catch(err => console.error("API notification error:", err));
+          } catch (apiErr) {
+              console.error("Failed to trigger admin notification API:", apiErr);
           }
 
           if (!isManualAudit) {
-              // Trigger server API to send FCM Push Notification & chat message to Admin Shyam Pandey
-              try {
-                  fetch("/api/notify-admin-redemption", {
-                      method: "POST",
-                      headers: { "Content-Type": "application/json" },
-                      body: JSON.stringify({
-                          userId: user.uid,
-                          userName,
-                          userEmail,
-                          rewardName: selectedReward.name,
-                          amount: selectedReward.credits / 1000,
-                          creditsRedeemed: selectedReward.credits,
-                          upiId: payload.upiId,
-                          payoutMethod: payload.payoutMethod,
-                          payoutDetails: payload.payoutDetails,
-                          formattedPayout: payload.formattedPayout
-                      })
-                  }).catch(err => console.error("API notification error:", err));
-              } catch (apiErr) {
-                  console.error("Failed to trigger admin notification API:", apiErr);
-              }
-
               const newBalance = Math.max(0, credits - selectedReward.credits);
               setCredits(newBalance);
               updateUserProfileData({ slakeCoins: newBalance, slakeCredits: newBalance, slakeBalance: newBalance });

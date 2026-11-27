@@ -2,6 +2,22 @@
 
 All notable changes to the DeadlinesMet (Slake) ecosystem will be documented in this file.
 
+## [2.8.1] - 2026-11-27
+
+### Timer Sync, Reformers Auth Stability, Push Reliability & Theme Consistency
+- **Timer History & Cross-Device Live Sync (`TimerDisplay.tsx`, `TimerPageContent.tsx`, `useActiveTimer.tsx`):**
+  - Replaced `router.push` with `router.replace` on task completion, skip, and exit transitions so pressing the browser/hardware back button never jumps back to an already-completed timer.
+  - Decoupled `autoStart` from `forceRestart` in `TimerPageContent.tsx` and stripped both `forceRestart` and `autoStart` from URL history on mount so locking/unlocking or tab reloads never restart a running timer.
+  - Added per-device session tracking (`updatedByDeviceId`, `lastRemoteUpdateAt`) and live `active_sessions` reactivity in `TimerDisplay.tsx` so timers started, paused, resumed, or stopped on one device (e.g. PC web) stay synchronized across all devices (e.g. mobile) in real time.
+- **Reformers League Membership Stability (`reformers/page.tsx`):**
+  - Added `profileLoading` guard so approved users never flash into onboarding or accidentally reset to `pending`, auto-healed legacy `isReformersEnrolled` profiles to `reformersStatus: 'approved'`, and prevented `handleEnroll` / `handleSavePermissions` from downgrading approved users.
+- **FCM Push & Admin Redemption Alerts (`cron/notifications/route.ts`, `fcm.ts`, `ServiceWorkerRegistrar.tsx`, `RewardsContent.tsx`, `notify-admin-redemption/route.ts`):**
+  - Widened daily/hydration cron time windows against GitHub Actions jitter, closed stale expired `active_sessions` so they no longer block routine nudges all day, fixed single-token deletion during bad-token cleanup, and wired foreground `onMessage` alerts.
+  - Ensured all redemption requests (including manual-audit payouts) notify admins via `admin_notifications`, direct messages, and high-priority FCM Web Push without duplicate entries.
+- **Consistent UI Theme Across Home, Routine & Reformers (`routine/page.tsx`, `reformers/page.tsx`, `TaskForm.tsx`):**
+  - Aligned Routine and Reformers surfaces, tabs, badges, and primary action colors with the Home screen's `primary` amber/gold theme tokens across light and dark modes.
+  - Updated in-app **What's New** changelog (`HamburgerMenu.tsx` & `AuthWrapper.tsx`) to `v3.1`.
+
 ## [2.8.0] - 2026-11-26
 
 ### Hybrid Rust/WASM Semantic Engine, Web Worker AI & Storage Optimization

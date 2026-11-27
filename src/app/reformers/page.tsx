@@ -59,7 +59,7 @@ function ReformersOnboarding({ onEnroll, enrolling }: { onEnroll: () => void, en
     };
 
     return (
-        <div ref={containerRef} className="min-h-screen bg-background text-foreground font-sans selection:bg-emerald-500/30">
+        <div ref={containerRef} className="min-h-screen bg-background text-foreground font-sans selection:bg-primary/30">
             {/* Hero Section */}
             <section className="relative h-screen flex flex-col items-center justify-center overflow-hidden p-6 text-center">
                 <motion.div
@@ -68,8 +68,8 @@ function ReformersOnboarding({ onEnroll, enrolling }: { onEnroll: () => void, en
                     transition={{ duration: 1 }}
                     className="absolute inset-0 z-0"
                 >
-                    <div className="absolute top-1/4 left-1/4 w-96 h-96 bg-emerald-500/10 rounded-full blur-[120px] animate-pulse"></div>
-                    <div className="absolute bottom-1/4 right-1/4 w-96 h-96 bg-blue-500/10 rounded-full blur-[120px] animate-pulse delay-700"></div>
+                    <div className="absolute top-1/4 left-1/4 w-96 h-96 bg-primary/10 rounded-full blur-[120px] animate-pulse"></div>
+                    <div className="absolute bottom-1/4 right-1/4 w-96 h-96 bg-orange-500/10 rounded-full blur-[120px] animate-pulse delay-700"></div>
                 </motion.div>
 
                 <motion.div
@@ -77,13 +77,13 @@ function ReformersOnboarding({ onEnroll, enrolling }: { onEnroll: () => void, en
                     animate={{ opacity: 1, y: 0 }}
                     className="relative z-10 space-y-6"
                 >
-                    <div className="inline-flex items-center gap-2 px-4 py-2 rounded-full bg-emerald-500/10 border border-emerald-500/20 text-emerald-400 text-sm font-bold tracking-widest uppercase mb-4">
+                    <div className="inline-flex items-center gap-2 px-4 py-2 rounded-full bg-primary/10 border border-primary/20 text-primary text-sm font-bold tracking-widest uppercase mb-4">
                         <Zap className="w-4 h-4" /> The Elite Network
                     </div>
                     <h1 className="text-6xl md:text-8xl font-black tracking-tighter mb-4 leading-none">
-                        REFORMERS <span className="text-transparent bg-clip-text bg-gradient-to-b from-white to-white/40">LEAGUE</span>
+                        REFORMERS <span className="text-transparent bg-clip-text bg-gradient-to-b from-primary to-orange-500/60">LEAGUE</span>
                     </h1>
-                    <p className="text-xl md:text-2xl text-slate-400 max-w-2xl mx-auto font-medium">
+                    <p className="text-xl md:text-2xl text-muted-foreground max-w-2xl mx-auto font-medium">
                         Join the top 1% of producers aligning their biology with their ambitions.
                     </p>
                     <motion.div
@@ -91,8 +91,8 @@ function ReformersOnboarding({ onEnroll, enrolling }: { onEnroll: () => void, en
                         transition={{ repeat: Infinity, duration: 2 }}
                         className="pt-12 opacity-40"
                     >
-                        <div className="w-6 h-10 border-2 border-white rounded-full flex justify-center p-1">
-                        <div className="w-1 h-2 bg-white rounded-full"></div>
+                        <div className="w-6 h-10 border-2 border-foreground/50 rounded-full flex justify-center p-1">
+                        <div className="w-1 h-2 bg-foreground/70 rounded-full"></div>
                         </div>
                     </motion.div>
                 </motion.div>
@@ -108,25 +108,25 @@ function ReformersOnboarding({ onEnroll, enrolling }: { onEnroll: () => void, en
                     className="grid md:grid-cols-2 gap-12 items-center"
                 >
                     <div className="space-y-6">
-                        <div className="w-16 h-16 rounded-2xl bg-emerald-500/20 flex items-center justify-center border border-emerald-500/30">
-                            <Activity className="w-8 h-8 text-emerald-400" />
+                        <div className="w-16 h-16 rounded-2xl bg-primary/20 flex items-center justify-center border border-primary/30">
+                            <Activity className="w-8 h-8 text-primary" />
                         </div>
                         <h2 className="text-4xl font-bold">Healthy Routine Tracking</h2>
-                        <p className="text-lg text-slate-400 leading-relaxed">
+                        <p className="text-lg text-muted-foreground leading-relaxed">
                             Stay accountable with automated habit loops. Our engine monitors your hydration, eye health,
                             and task completion in real-time, enforcing a state of peak productivity.
                         </p>
                         <ul className="space-y-3">
                             {['Biological Syncing', 'Accountability Partner Alerts', 'Deep Focus Intervals'].map((item, i) => (
-                                <li key={i} className="flex items-center gap-2 text-slate-300">
-                                    <CheckCircle2 className="w-5 h-5 text-emerald-500" /> {item}
+                                <li key={i} className="flex items-center gap-2 text-foreground/85">
+                                    <CheckCircle2 className="w-5 h-5 text-primary" /> {item}
                                 </li>
                             ))}
                         </ul>
                     </div>
 
-                    <div className="relative aspect-square rounded-[3rem] bg-white/5 border border-white/10 backdrop-blur-3xl overflow-hidden shadow-2xl p-8 group">
-                        <div className="absolute inset-0 bg-gradient-to-br from-emerald-500/10 to-transparent"></div>
+                    <div className="relative aspect-square rounded-[3rem] bg-card/70 border border-border backdrop-blur-3xl overflow-hidden shadow-2xl p-8 group">
+                        <div className="absolute inset-0 bg-gradient-to-br from-primary/10 to-transparent"></div>
                         {/* Mock Task List Animation */}
                         <div className="relative space-y-4">
                             {[
@@ -139,16 +139,16 @@ function ReformersOnboarding({ onEnroll, enrolling }: { onEnroll: () => void, en
                                     initial={{ x: -20, opacity: 0 }}
                                     whileInView={{ x: 0, opacity: 1 }}
                                     transition={{ delay: i * 0.2 }}
-                                    className="p-4 rounded-xl bg-slate-900/50 border border-white/5 flex justify-between items-center"
+                                    className="p-4 rounded-xl bg-background/70 border border-border/60 flex justify-between items-center"
                                 >
                                     <div>
                                         <div className="font-bold flex items-center gap-2">
-                                            {task.status === 'Completed' ? <CheckCircle2 className="w-4 h-4 text-emerald-500" /> : <div className="w-4 h-4 rounded-full border border-white/20"></div>}
+                                            {task.status === 'Completed' ? <CheckCircle2 className="w-4 h-4 text-primary" /> : <div className="w-4 h-4 rounded-full border border-border"></div>}
                                             {task.name}
                                         </div>
-                                        <div className="text-xs text-slate-500">{task.time}</div>
+                                        <div className="text-xs text-muted-foreground">{task.time}</div>
                                     </div>
-                                    <Badge className={task.status === 'Completed' ? 'bg-emerald-500/20 text-emerald-400' : 'bg-slate-800 text-slate-400'}>{task.status}</Badge>
+                                    <Badge className={task.status === 'Completed' ? 'bg-primary/20 text-primary' : 'bg-muted text-muted-foreground'}>{task.status}</Badge>
                                 </motion.div>
                             ))}
                         </div>
@@ -208,8 +208,8 @@ function ReformersOnboarding({ onEnroll, enrolling }: { onEnroll: () => void, en
 
             <section className="max-w-6xl mx-auto px-6 py-32 space-y-20">
                 <div className="text-center space-y-4">
-                    <h2 className="text-5xl md:text-7xl font-black tracking-tighter">THE <span className="text-emerald-400">MOVERS</span> PROTOCOL</h2>
-                    <p className="text-xl text-slate-400 max-w-2xl mx-auto">The blueprint of a successful Reformer. Master these six pillars to dominate your day.</p>
+                    <h2 className="text-5xl md:text-7xl font-black tracking-tighter">THE <span className="text-primary">MOVERS</span> PROTOCOL</h2>
+                    <p className="text-xl text-muted-foreground max-w-2xl mx-auto">The blueprint of a successful Reformer. Master these six pillars to dominate your day.</p>
                 </div>
 
                 <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-8">
@@ -220,7 +220,7 @@ function ReformersOnboarding({ onEnroll, enrolling }: { onEnroll: () => void, en
                             whileInView={{ opacity: 1, y: 0 }}
                             viewport={{ once: true }}
                             transition={{ delay: i * 0.1 }}
-                            className="group relative p-8 rounded-[2rem] bg-card border border-border hover:bg-muted/50 dark:bg-white/5 dark:border-white/10 dark:hover:bg-white/10 transition-all duration-500 hover:-translate-y-2 shadow-sm"
+                            className="group relative p-8 rounded-[2rem] bg-card border border-border hover:bg-muted/50 transition-all duration-500 hover:-translate-y-2 shadow-sm"
                         >
                             <div className={`w-16 h-16 ${item.bg} rounded-2xl flex items-center justify-center mb-6 transition-transform group-hover:scale-110 duration-500`}>
                                 <item.icon className={`w-8 h-8 ${item.color}`} />
@@ -241,19 +241,19 @@ function ReformersOnboarding({ onEnroll, enrolling }: { onEnroll: () => void, en
                     initial={{ opacity: 0, scale: 0.9 }}
                     whileInView={{ opacity: 1, scale: 1 }}
                     viewport={{ once: true }}
-                    className="p-12 rounded-[3rem] bg-gradient-to-br from-emerald-500/10 via-blue-500/5 to-transparent border border-white/10 text-center space-y-8"
+                    className="p-12 rounded-[3rem] bg-gradient-to-br from-primary/10 via-orange-500/5 to-transparent border border-border text-center space-y-8"
                 >
-                    <h3 className="text-3xl md:text-5xl font-black">YOUR SCHEDULE, <span className="text-emerald-400">AUTOMATICALLY TUNED</span></h3>
-                    <p className="text-lg text-slate-400 max-w-2xl mx-auto">
+                    <h3 className="text-3xl md:text-5xl font-black">YOUR SCHEDULE, <span className="text-primary">AUTOMATICALLY TUNED</span></h3>
+                    <p className="text-lg text-muted-foreground max-w-2xl mx-auto">
                         Joining the league doesn't just give you a rank. It realigns your entire existence.
                         Our engine automatically injects the MOVERS protocol into your daily routine,
                         optimizing your habits from the moment you wake up.
                     </p>
                     <div className="flex flex-wrap justify-center gap-4 py-4">
                         {['6:00 AM Meditation', '6:15 AM Breathing', '6:30 AM Visualization'].map((tag, i) => (
-                            <Badge key={i} variant="outline" className="px-4 py-2 border-white/20 bg-white/5 text-slate-300">{tag}</Badge>
+                            <Badge key={i} variant="outline" className="px-4 py-2 border-border bg-card text-foreground/80">{tag}</Badge>
                         ))}
-                        <span className="text-slate-500 font-bold self-center">...and more</span>
+                        <span className="text-muted-foreground font-bold self-center">...and more</span>
                     </div>
                 </motion.div>
             </section>
@@ -267,7 +267,7 @@ function ReformersOnboarding({ onEnroll, enrolling }: { onEnroll: () => void, en
                     <Button
                         onClick={onEnroll}
                         disabled={enrolling}
-                        className="w-full h-16 rounded-2xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-black text-lg shadow-[0_0_30px_rgba(16,185,129,0.3)] group relative overflow-hidden"
+                        className="w-full h-16 rounded-2xl bg-gradient-to-r from-amber-500 to-orange-500 hover:from-amber-600 hover:to-orange-600 text-primary-foreground font-black text-lg shadow-[0_0_30px_rgba(245,158,11,0.3)] group relative overflow-hidden"
                     >
                         <span className="relative z-10 flex items-center justify-center gap-2">
                             {enrolling ? <Loader2 className="w-5 h-5 animate-spin" /> : "JOIN THE LEAGUE"}
@@ -290,7 +290,7 @@ function ReformersOnboarding({ onEnroll, enrolling }: { onEnroll: () => void, en
 
 function ReformersPageContent() {
 
-    const { profileData, updateUserProfileData } = useProfile();
+    const { profileData, updateUserProfileData, loading: profileLoading } = useProfile();
     const { user } = useAuth();
     const { location } = useWeather();
     const { tasks } = useTasks();
@@ -327,6 +327,16 @@ function ReformersPageContent() {
     const [whatsappSync, setWhatsappSync] = useState(profileData?.googleSyncPermissions?.whatsapp || false);
     const [metaSync, setMetaSync] = useState(profileData?.googleSyncPermissions?.meta || false);
     const [linkedinSync, setLinkedinSync] = useState(profileData?.googleSyncPermissions?.linkedin || false);
+
+    useEffect(() => {
+        if (!profileData) return;
+        setWhatsappSync(Boolean(profileData.googleSyncPermissions?.whatsapp));
+        setMetaSync(Boolean(profileData.googleSyncPermissions?.meta));
+        setLinkedinSync(Boolean(profileData.googleSyncPermissions?.linkedin));
+        if (profileData.socialUrls) {
+            setEditSocialUrls(profileData.socialUrls);
+        }
+    }, [profileData]);
     const [showTunedPopup, setShowTunedPopup] = useState(false);
 
     const [isEditing, setIsEditing] = useState(false);
@@ -875,11 +885,12 @@ function ReformersPageContent() {
 
             await batch.commit();
 
-            // Update local user status to pending so admin can see it
+            // Preserve approved status if already approved/enrolled; never kick out approved users
             const isShyam = profileData?.displayName?.toLowerCase() === "shyam pandey" || profileData?.email === "shyamp028@gmail.com" || user?.email === "shyamp028@gmail.com";
+            const alreadyApproved = profileData?.reformersStatus === 'approved' || profileData?.isReformersEnrolled === true || isShyam;
             await updateUserProfileData({
-                reformersStatus: isShyam ? 'approved' : 'pending',
-                isReformersEnrolled: isShyam, // Auto-enroll if admin
+                reformersStatus: alreadyApproved ? 'approved' : 'pending',
+                isReformersEnrolled: alreadyApproved,
                 activeSession: null,
                 currentTaskStatus: 'Idle'
             });
@@ -899,10 +910,10 @@ function ReformersPageContent() {
 
     const handleSavePermissions = () => {
         const isShyam = profileData?.displayName?.toLowerCase() === "shyam pandey" || profileData?.email === "shyamp028@gmail.com" || user?.email === "shyamp028@gmail.com";
-        const alreadyApproved = profileData?.reformersStatus === 'approved';
+        const alreadyApproved = profileData?.reformersStatus === 'approved' || profileData?.isReformersEnrolled === true;
 
         const newStatus = alreadyApproved ? 'approved' : (isShyam ? 'approved' : 'pending');
-        // Only Shyam or previously approved users get 'isReformersEnrolled: true' immediately
+        // Only Shyam or previously approved/enrolled users keep 'isReformersEnrolled: true'
         const newEnrolled = (isShyam || alreadyApproved);
 
         updateUserProfileData({
@@ -1272,39 +1283,55 @@ function ReformersPageContent() {
     const myRank = myRankIndex !== -1 ? myRankIndex + 1 : 'Unranked';
     const rankChangeFactor = `+${Math.floor(Math.random() * 3) + 1}`;
 
-    if (reformersStatus === 'pending' && !isEnrolled && !enrolling && !socialModalOpen && !isAdmin) {
+    // Auto-heal legacy approved users who have isReformersEnrolled=true without reformersStatus='approved'
+    useEffect(() => {
+        if (!profileLoading && profileData?.isReformersEnrolled && profileData?.reformersStatus !== 'approved') {
+            updateUserProfileData({ reformersStatus: 'approved' });
+        }
+    }, [profileLoading, profileData?.isReformersEnrolled, profileData?.reformersStatus, updateUserProfileData]);
+
+    if (profileLoading || !profileData) {
         return (
-            <div className="min-h-screen bg-black flex flex-col items-center justify-center text-center p-6 space-y-6 pt-16 font-sans">
-                <ShieldCheck className="w-24 h-24 text-yellow-500 animate-pulse drop-shadow-[0_0_20px_rgba(234,179,8,0.5)]" />
-                <h1 className="text-4xl md:text-5xl font-extrabold text-white tracking-tight">Access Restricted</h1>
-                <p className="text-lg text-gray-400 max-w-md">Your application to join the Reformers League is pending review. An administrator will verify your profile shortly.</p>
+            <div className="min-h-screen bg-background flex flex-col items-center justify-center p-6 space-y-4">
+                <Loader2 className="w-10 h-10 animate-spin text-primary" />
+                <p className="text-sm font-medium text-muted-foreground">Loading Reformers League...</p>
             </div>
         );
     }
 
-    if ((!isEnrolled || reformersStatus === null) && !enrolling && !socialModalOpen) {
+    if (reformersStatus === 'pending' && !isEnrolled && !enrolling && !socialModalOpen && !isAdmin) {
+        return (
+            <div className="min-h-screen bg-background flex flex-col items-center justify-center text-center p-6 space-y-6 pt-16 font-sans">
+                <ShieldCheck className="w-24 h-24 text-primary animate-pulse drop-shadow-[0_0_20px_rgba(245,158,11,0.4)]" />
+                <h1 className="text-4xl md:text-5xl font-extrabold text-foreground tracking-tight">Access Restricted</h1>
+                <p className="text-lg text-muted-foreground max-w-md">Your application to join the Reformers League is pending review. An administrator will verify your profile shortly.</p>
+            </div>
+        );
+    }
+
+    if (!isEnrolled && reformersStatus !== 'approved' && !enrolling && !socialModalOpen && !isAdmin) {
         return <ReformersOnboarding onEnroll={handleEnroll} enrolling={enrolling} />;
     }
 
     return (
-        <div className="min-h-screen bg-background pb-24 text-foreground selection:bg-[#10b981]/30 overflow-x-hidden">
+        <div className="min-h-screen bg-background pb-24 text-foreground selection:bg-primary/30 overflow-x-hidden">
             <div className="w-full max-w-full px-4 sm:px-6 md:px-8 lg:px-12 pt-12 space-y-6 min-w-0 overflow-x-hidden">
 
                 {/* Live Activity Feed / Ticker */}
-                <div className="bg-emerald-500/10 dark:bg-emerald-500/5 border border-emerald-500/20 rounded-xl p-2 flex items-center gap-4 overflow-hidden shadow-inner group">
-                    <div className="flex items-center gap-2 shrink-0 bg-emerald-500/20 px-3 py-1 rounded-lg border border-emerald-500/30">
-                        <Zap className="w-3 h-3 text-emerald-600 dark:text-emerald-400 fill-emerald-600 dark:fill-emerald-400" />
-                        <span className="text-[10px] font-black tracking-widest uppercase text-emerald-700 dark:text-emerald-400">Live Activity</span>
+                <div className="bg-primary/10 dark:bg-primary/5 border border-primary/20 rounded-xl p-2 flex items-center gap-4 overflow-hidden shadow-inner group">
+                    <div className="flex items-center gap-2 shrink-0 bg-primary/20 px-3 py-1 rounded-lg border border-primary/30">
+                        <Zap className="w-3 h-3 text-primary fill-primary" />
+                        <span className="text-[10px] font-black tracking-widest uppercase text-primary">Live Activity</span>
                     </div>
                     <div className="flex-1 overflow-hidden">
                         <motion.div
                             animate={{ x: [400, -1200] }}
                             transition={{ repeat: Infinity, duration: 30, ease: "linear" }}
-                            className="flex items-center gap-12 whitespace-nowrap text-[11px] font-bold text-muted-foreground dark:text-gray-400"
+                            className="flex items-center gap-12 whitespace-nowrap text-[11px] font-bold text-muted-foreground"
                         >
                             {liveMembers.slice(0, 5).map((m, i) => (
                                 <span key={i} className="flex items-center gap-2">
-                                    <span className="text-foreground font-extrabold">{m.name}</span> just earned <span className="text-amber-600 dark:text-amber-500 font-extrabold">{Math.floor(Math.random() * 50) + 20} Coins</span>
+                                    <span className="text-foreground font-extrabold">{m.name}</span> just earned <span className="text-primary font-extrabold">{Math.floor(Math.random() * 50) + 20} Coins</span>
                                     <span className="opacity-30">•</span>
                                 </span>
                             ))}
@@ -1312,7 +1339,7 @@ function ReformersPageContent() {
                                 <span className="text-foreground font-extrabold">Global:</span> 12 Reformers focusing now
                             </span>
                             <span className="flex items-center gap-2">
-                                <span className="text-emerald-700 dark:text-emerald-400 font-extrabold">Streak:</span> {currentStreakLocal} Days achieved by you!
+                                <span className="text-primary font-extrabold">Streak:</span> {currentStreakLocal} Days achieved by you!
                             </span>
                         </motion.div>
                     </div>
@@ -1322,7 +1349,7 @@ function ReformersPageContent() {
                 <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-4 border-b border-border">
                     <div>
                         <h1 className="text-2xl font-black flex items-center gap-2 tracking-tight">
-                            <ShieldCheck className="text-[#10b981] w-6 h-6" /> Reformers Community
+                            <ShieldCheck className="text-primary w-6 h-6" /> Reformers Community
                         </h1>
                         <p className="text-xs text-muted-foreground mt-1 max-w-xl">Team up with people who share your daily goals, stay accountable together, and build lasting habits.</p>
                     </div>
@@ -1338,9 +1365,9 @@ function ReformersPageContent() {
                                 <DialogTrigger asChild>
                                     <Button variant="outline" className="flex-1 sm:flex-none border-amber-500/30 bg-card hover:bg-muted text-amber-600 dark:text-yellow-500 hover:text-amber-700 dark:hover:text-yellow-400 text-[10px] sm:text-xs h-9 sm:h-10 px-2 sm:px-4 shadow-sm"><LockKeyhole className="w-3.5 h-3.5 mr-1 sm:mr-2" /> Admin</Button>
                                 </DialogTrigger>
-                                <DialogContent className="bg-card dark:bg-[#1a1a1a] border-border text-foreground max-w-2xl max-h-[80vh] overflow-y-auto">
+                                <DialogContent className="bg-card border-border text-foreground max-w-2xl max-h-[80vh] overflow-y-auto">
                                     <DialogHeader>
-                                        <DialogTitle className="text-amber-600 dark:text-yellow-500 flex items-center gap-2 text-xl font-bold"><ShieldCheck /> Admin Access</DialogTitle>
+                                        <DialogTitle className="text-primary flex items-center gap-2 text-xl font-bold"><ShieldCheck /> Admin Access</DialogTitle>
                                     </DialogHeader>
                                     <div className="space-y-4 py-4">
                                         <h3 className="font-bold text-sm text-muted-foreground uppercase tracking-widest">Pending Approvals</h3>
@@ -1353,13 +1380,13 @@ function ReformersPageContent() {
                                                         <p className="text-xs text-muted-foreground">{m.profession}</p>
                                                     </div>
                                                 </div>
-                                                <Button size="sm" className="bg-[#10b981] hover:bg-[#059669] text-black font-bold" onClick={() => approveUser(m.id)}>Approve</Button>
+                                                <Button size="sm" className="bg-primary hover:bg-primary/90 text-primary-foreground font-bold" onClick={() => approveUser(m.id)}>Approve</Button>
                                             </div>
                                         ))}
-                                        {liveMembers.filter(m => m.reformersStatus === 'pending').length === 0 && <p className="text-sm text-gray-500 bg-muted/20 p-4 rounded-lg">No pending requests.</p>}
+                                        {liveMembers.filter(m => m.reformersStatus === 'pending').length === 0 && <p className="text-sm text-muted-foreground bg-muted/20 p-4 rounded-lg">No pending requests.</p>}
 
-                                        <h3 className="font-bold text-sm text-yellow-400 uppercase tracking-widest mt-6 flex items-center gap-2">
-                                            <Gift className="w-4 h-4 text-amber-400" /> Reward Redemption Requests ({redemptionRequests.filter(r => r.status !== 'completed').length} Pending)
+                                        <h3 className="font-bold text-sm text-primary uppercase tracking-widest mt-6 flex items-center gap-2">
+                                            <Gift className="w-4 h-4 text-primary" /> Reward Redemption Requests ({redemptionRequests.filter(r => r.status !== 'completed').length} Pending)
                                         </h3>
                                         {redemptionRequests.length > 0 ? (
                                             redemptionRequests.map(r => (
@@ -1368,22 +1395,22 @@ function ReformersPageContent() {
                                                         <div className="flex items-center gap-2 flex-wrap">
                                                             <p className="font-bold text-sm text-foreground">{r.userName || "Anonymous"} <span className="text-xs font-normal text-muted-foreground">({r.userEmail || "No Email"})</span></p>
                                                             {r.payoutMethod && (
-                                                                <Badge variant="outline" className="text-[10px] uppercase font-mono font-bold bg-amber-500/10 border-amber-500/30 text-amber-400">
+                                                                <Badge variant="outline" className="text-[10px] uppercase font-mono font-bold bg-primary/10 border-primary/30 text-primary">
                                                                     {r.payoutMethod.replace(/_/g, ' ')}
                                                                 </Badge>
                                                             )}
                                                         </div>
-                                                        <p className="text-xs text-amber-400 font-semibold">{r.rewardName} • {r.creditsRedeemed ? Number(r.creditsRedeemed).toLocaleString() : (r.amount * 1000).toLocaleString()} Coins</p>
-                                                        <p className="text-xs font-mono text-emerald-400 break-all">
+                                                        <p className="text-xs text-primary font-semibold">{r.rewardName} • {r.creditsRedeemed ? Number(r.creditsRedeemed).toLocaleString() : (r.amount * 1000).toLocaleString()} Coins</p>
+                                                        <p className="text-xs font-mono text-foreground/80 break-all">
                                                             {r.formattedPayout || (r.upiId ? `UPI ID: ${r.upiId}` : "No destination recorded")}
                                                         </p>
                                                     </div>
                                                     <div className="flex items-center gap-2 shrink-0">
-                                                        <Badge variant={r.status === 'completed' ? 'default' : 'secondary'} className={r.status === 'completed' ? 'bg-emerald-500/20 text-emerald-400 border-emerald-500/30' : 'bg-yellow-500/20 text-yellow-400 border-yellow-500/30'}>
+                                                        <Badge variant={r.status === 'completed' ? 'default' : 'secondary'} className={r.status === 'completed' ? 'bg-primary/20 text-primary border-primary/30' : 'bg-amber-500/20 text-amber-500 border-amber-500/30'}>
                                                             {r.status === 'completed' ? 'Paid' : 'Pending'}
                                                         </Badge>
                                                         {r.status !== 'completed' && (
-                                                            <Button size="sm" className="bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-xs" onClick={() => markRedemptionCompleted(r.id)}>
+                                                            <Button size="sm" className="bg-primary hover:bg-primary/90 text-primary-foreground font-bold text-xs" onClick={() => markRedemptionCompleted(r.id)}>
                                                                 Mark Paid
                                                             </Button>
                                                         )}
@@ -1391,7 +1418,7 @@ function ReformersPageContent() {
                                                 </div>
                                             ))
                                         ) : (
-                                            <p className="text-sm text-gray-500 bg-muted/20 p-4 rounded-lg">No redemption requests recorded yet.</p>
+                                            <p className="text-sm text-muted-foreground bg-muted/20 p-4 rounded-lg">No redemption requests recorded yet.</p>
                                         )}
 
                                         <h3 className="font-bold text-sm text-muted-foreground uppercase tracking-widest mt-6">Manage Members (Enrolled)</h3>
@@ -1420,7 +1447,7 @@ function ReformersPageContent() {
                                                         placeholder="https://chat.whatsapp.com/..."
                                                         className="bg-muted/50 border-none text-foreground"
                                                     />
-                                                    <Button onClick={handleUpdateWhatsappJoinLink} size="sm" className="bg-[#10b981] hover:bg-[#059669] text-black">Update</Button>
+                                                    <Button onClick={handleUpdateWhatsappJoinLink} size="sm" className="bg-primary hover:bg-primary/90 text-primary-foreground">Update</Button>
                                                 </div>
                                                 <p className="text-[10px] text-muted-foreground">This link will be visible as a "Join Group" button for all reformers.</p>
                                             </div>
@@ -1429,16 +1456,16 @@ function ReformersPageContent() {
                                 </DialogContent>
                             </Dialog>
                         )}
-                        <Button variant="outline" className="flex-1 sm:flex-none border-border bg-card hover:bg-muted text-foreground dark:bg-[#1a1a1a] dark:text-gray-300 hover:text-foreground text-[10px] sm:text-xs h-9 sm:h-10 px-2 sm:px-4 shadow-sm" onClick={() => setReferralModalOpen(true)}>
+                        <Button variant="outline" className="flex-1 sm:flex-none border-border bg-card hover:bg-muted text-foreground text-[10px] sm:text-xs h-9 sm:h-10 px-2 sm:px-4 shadow-sm" onClick={() => setReferralModalOpen(true)}>
                             <Share2 className="w-3.5 h-3.5 mr-1 sm:mr-2" /> Invite
                         </Button>
                         <Dialog open={socialModalOpen} onOpenChange={setSocialModalOpen}>
                             <DialogTrigger asChild>
-                                <Button variant="outline" className="flex-1 sm:flex-none border-border bg-card hover:bg-muted text-foreground dark:bg-[#1a1a1a] dark:text-gray-300 hover:text-foreground text-[10px] sm:text-xs h-9 sm:h-10 px-2 sm:px-4 shadow-sm"><LayoutDashboard className="w-3.5 h-3.5 mr-1 sm:mr-2" />Social Sync</Button>
+                                <Button variant="outline" className="flex-1 sm:flex-none border-border bg-card hover:bg-muted text-foreground text-[10px] sm:text-xs h-9 sm:h-10 px-2 sm:px-4 shadow-sm"><LayoutDashboard className="w-3.5 h-3.5 mr-1 sm:mr-2" />Social Sync</Button>
                             </DialogTrigger>
-                            <DialogContent className="bg-card dark:bg-[#1a1a1a] border-border text-foreground sm:max-w-md">
+                            <DialogContent className="bg-card border-border text-foreground sm:max-w-md">
                                 <DialogHeader>
-                                    <DialogTitle className="text-[#10b981] flex items-center gap-2 text-xl font-bold"><ShieldCheck /> Social Network Access</DialogTitle>
+                                    <DialogTitle className="text-primary flex items-center gap-2 text-xl font-bold"><ShieldCheck /> Social Network Access</DialogTitle>
                                 </DialogHeader>
                                 <div className="space-y-6 py-4">
                                     <div className="flex items-center justify-between p-3 rounded-lg bg-muted/30 border border-border">
@@ -1446,21 +1473,21 @@ function ReformersPageContent() {
                                             <p className="font-medium text-sm flex items-center gap-2"><Phone className="w-4 h-4 text-[#25D366]" /> WhatsApp Reminders</p>
                                             <p className="text-xs text-muted-foreground max-w-[200px]">Send automated alerts to your accountability partner.</p>
                                         </div>
-                                        <Switch checked={whatsappSync} onCheckedChange={setWhatsappSync} className="data-[state=checked]:bg-[#10b981]" />
+                                        <Switch checked={whatsappSync} onCheckedChange={setWhatsappSync} className="data-[state=checked]:bg-primary" />
                                     </div>
                                     <div className="flex items-center justify-between p-3 rounded-lg bg-muted/30 border border-border">
                                         <div>
                                             <p className="font-medium text-sm flex items-center gap-2"><Instagram className="w-4 h-4 text-[#E1306C]" /> Instagram Share</p>
                                             <p className="text-xs text-muted-foreground max-w-[200px]">Post your completion cards to your network.</p>
                                         </div>
-                                        <Switch checked={metaSync} onCheckedChange={setMetaSync} className="data-[state=checked]:bg-[#10b981]" />
+                                        <Switch checked={metaSync} onCheckedChange={setMetaSync} className="data-[state=checked]:bg-primary" />
                                     </div>
                                     <div className="flex items-center justify-between p-3 rounded-lg bg-muted/30 border border-border">
                                         <div>
                                             <p className="font-medium text-sm flex items-center gap-2"><Linkedin className="w-4 h-4 text-[#0077b5]" /> LinkedIn Career Sync</p>
                                             <p className="text-xs text-muted-foreground max-w-[200px]">Publish productivity milestones automatically.</p>
                                         </div>
-                                        <Switch checked={linkedinSync} onCheckedChange={setLinkedinSync} className="data-[state=checked]:bg-[#10b981]" />
+                                        <Switch checked={linkedinSync} onCheckedChange={setLinkedinSync} className="data-[state=checked]:bg-primary" />
                                     </div>
                                     {(whatsappSync || metaSync || linkedinSync) && (
                                         <div className="pt-4 border-t border-border space-y-3">
@@ -1472,20 +1499,20 @@ function ReformersPageContent() {
                                     )}
                                 </div>
                                 <DialogFooter className="border-t border-border pt-4 mt-2">
-                                    <Button onClick={handleSavePermissions} className="w-full bg-[#10b981] hover:bg-[#059669] text-black font-extrabold text-sm h-12">Save Configuration</Button>
+                                    <Button onClick={handleSavePermissions} className="w-full bg-primary hover:bg-primary/90 text-primary-foreground font-extrabold text-sm h-12">Save Configuration</Button>
                                 </DialogFooter>
                             </DialogContent>
                         </Dialog>
                     </div>
 
                     <Dialog open={referralModalOpen} onOpenChange={setReferralModalOpen}>
-                        <DialogContent className="bg-card dark:bg-[#1a1a1a] border-border text-foreground sm:max-w-md">
+                        <DialogContent className="bg-card border-border text-foreground sm:max-w-md">
                             <DialogHeader>
-                                <DialogTitle className="text-[#10b981] flex items-center gap-2 text-xl font-bold"><Share2 /> Invite to Reformers League</DialogTitle>
+                                <DialogTitle className="text-primary flex items-center gap-2 text-xl font-bold"><Share2 /> Invite to Reformers League</DialogTitle>
                             </DialogHeader>
                             <div className="space-y-6 py-4">
                                 <div className="text-center p-4 bg-muted/40 rounded-xl border border-border">
-                                    <TrendingUp className="w-10 h-10 text-amber-500 mx-auto mb-2" />
+                                    <TrendingUp className="w-10 h-10 text-primary mx-auto mb-2" />
                                     <h3 className="font-bold text-foreground">Get 1,000 DM Coins</h3>
                                     <p className="text-xs text-muted-foreground mt-1">For every friend who joins using your unique profile link, you earn 1,000 DM Coins towards rewards!</p>
                                 </div>
@@ -1496,7 +1523,7 @@ function ReformersPageContent() {
                                         <Input
                                             readOnly
                                             value={`https://slake-deadlines-met.vercel.app/?ref=${user?.uid}`}
-                                            className="bg-muted/50 border-[#333] text-foreground h-12"
+                                            className="bg-muted/50 border-border text-foreground h-12"
                                         />
                                         <Button
                                             onClick={() => {
@@ -1505,7 +1532,7 @@ function ReformersPageContent() {
                                                 setCopied(true);
                                                 setTimeout(() => setCopied(false), 2000);
                                             }}
-                                            className="bg-[#10b981] hover:bg-[#059669] text-black h-12 px-4 shadow-md"
+                                            className="bg-primary hover:bg-primary/90 text-primary-foreground h-12 px-4 shadow-md"
                                         >
                                             {copied ? "Copied!" : <Copy className="w-5 h-5" />}
                                         </Button>
@@ -1550,26 +1577,26 @@ function ReformersPageContent() {
 
                 <Tabs defaultValue="league" className="w-full">
                     <TabsList className="grid w-full grid-cols-3 mb-8 bg-card/80 backdrop-blur-md h-12 rounded-2xl border border-border/50 p-1">
-                        <TabsTrigger value="league" className="rounded-xl font-bold flex items-center gap-2 data-[state=active]:bg-emerald-500 data-[state=active]:text-black">
+                        <TabsTrigger value="league" className="rounded-xl font-bold flex items-center gap-2 data-[state=active]:bg-primary data-[state=active]:text-primary-foreground">
                             <Globe2 className="w-4 h-4" /> League
                         </TabsTrigger>
                         <TabsTrigger value="rewards" className="rounded-xl font-bold flex items-center gap-2 data-[state=active]:bg-amber-500 data-[state=active]:text-black">
                             <Trophy className="w-4 h-4" /> Rewards
                         </TabsTrigger>
-                        <TabsTrigger value="shared_routines" className="rounded-xl font-bold flex items-center gap-2 data-[state=active]:bg-purple-600 data-[state=active]:text-white">
+                        <TabsTrigger value="shared_routines" className="rounded-xl font-bold flex items-center gap-2 data-[state=active]:bg-orange-500 data-[state=active]:text-white">
                             <Sparkles className="w-4 h-4" /> Routines (.dm)
                         </TabsTrigger>
                     </TabsList>
 
                     <TabsContent value="league" className="space-y-6">
                 <div className="pt-2">
-                    <Card className="bg-card dark:bg-[#1a1a1a] border border-border shadow-md dark:shadow-2xl relative overflow-hidden transition-all duration-300 hover:border-[#10b981]/30">
-                        <div className="absolute top-0 left-0 w-full h-28 bg-gradient-to-br from-[#10b981]/20 to-transparent"></div>
+                    <Card className="bg-card border border-border shadow-md dark:shadow-2xl relative overflow-hidden transition-all duration-300 hover:border-primary/30">
+                        <div className="absolute top-0 left-0 w-full h-28 bg-gradient-to-br from-primary/20 to-transparent"></div>
                         <CardContent className="pt-6 relative z-10">
                             {isEditing ? (
                                 <div className="space-y-4 animate-in fade-in zoom-in duration-300">
                                     <div className="flex items-center gap-4">
-                                        <Avatar className="w-20 h-20 border-4 border-[#10b981]">
+                                        <Avatar className="w-20 h-20 border-4 border-primary">
                                             <AvatarImage src={editDP || profileData?.displayPicture || "https://i.pravatar.cc/150"} />
                                             <AvatarFallback>{profileData?.displayName?.charAt(0) || "U"}</AvatarFallback>
                                         </Avatar>
@@ -1601,22 +1628,22 @@ function ReformersPageContent() {
                                         <Textarea value={editBio} onChange={(e) => setEditBio(e.target.value)} placeholder="Your vision..." className="bg-muted border-none text-foreground resize-none" rows={3} />
                                     </div>
                                     <div className="flex gap-3 pt-2">
-                                        <Button onClick={handleSaveProfile} className="flex-1 bg-[#10b981] hover:bg-[#059669] text-black font-bold h-12"><Save className="w-4 h-4 mr-2" /> Save Profile</Button>
+                                        <Button onClick={handleSaveProfile} className="flex-1 bg-primary hover:bg-primary/90 text-primary-foreground font-bold h-12"><Save className="w-4 h-4 mr-2" /> Save Profile</Button>
                                         <Button onClick={() => setIsEditing(false)} variant="secondary" className="bg-muted hover:bg-muted/80 text-foreground h-12">Cancel</Button>
                                     </div>
                                 </div>
                             ) : (
                                 <div className="flex flex-col sm:flex-row items-center sm:items-start gap-3 sm:gap-6">
                                     <div className="relative shrink-0 group">
-                                        <Avatar className="w-16 h-16 sm:w-28 sm:h-28 border-2 sm:border-4 border-[#10b981]/30 group-hover:border-[#10b981] transition-colors">
+                                        <Avatar className="w-16 h-16 sm:w-28 sm:h-28 border-2 sm:border-4 border-primary/30 group-hover:border-primary transition-colors">
                                             <AvatarImage src={profileData?.displayPicture || "https://i.pravatar.cc/150"} />
                                             <AvatarFallback>{profileData?.displayName?.charAt(0) || "U"}</AvatarFallback>
                                         </Avatar>
                                         <div className="absolute -bottom-2 -right-2 sm:bottom-0 sm:right-0 flex flex-row sm:flex-col gap-1">
                                             <Button onClick={togglePrivacy} size="icon" variant="secondary" className="w-6 h-6 sm:w-8 sm:h-8 rounded-full shadow-[0_4px_12px_rgba(0,0,0,0.5)] border border-border" title={profileData?.isPrivateProfile ? "Private" : "Public"}>
-                                                {profileData?.isPrivateProfile ? <Lock className="w-3 h-3 sm:w-4 sm:h-4 text-muted-foreground" /> : <Unlock className="w-3 h-3 sm:w-4 sm:h-4 text-[#10b981]" />}
+                                                {profileData?.isPrivateProfile ? <Lock className="w-3 h-3 sm:w-4 sm:h-4 text-muted-foreground" /> : <Unlock className="w-3 h-3 sm:w-4 sm:h-4 text-primary" />}
                                             </Button>
-                                            <Button onClick={handleLeaveLeague} size="icon" variant="destructive" className="w-6 h-6 sm:w-8 sm:h-8 rounded-full shadow-md border border-red-500/50 bg-card dark:bg-[#1a1a1a] hover:bg-red-500 text-red-500 hover:text-white" title="Exit League">
+                                            <Button onClick={handleLeaveLeague} size="icon" variant="destructive" className="w-6 h-6 sm:w-8 sm:h-8 rounded-full shadow-md border border-red-500/50 bg-card hover:bg-red-500 text-red-500 hover:text-white" title="Exit League">
                                                 <LogOut className="w-3 h-3 sm:w-3.5 sm:h-3.5" />
                                             </Button>
                                         </div>
@@ -1627,12 +1654,12 @@ function ReformersPageContent() {
                                             <div>
                                                 <h2 className="text-xl sm:text-2xl font-extrabold text-foreground flex flex-wrap justify-center sm:justify-start items-center gap-2">
                                                     <span>{profileData?.displayName || "Reformer"}</span>
-                                                    <Badge className="bg-emerald-500/20 text-emerald-400 border border-emerald-500/40 text-[10px] font-bold px-2.5 py-0.5 rounded-full uppercase tracking-wider">
+                                                    <Badge className="bg-primary/20 text-primary border border-primary/40 text-[10px] font-bold px-2.5 py-0.5 rounded-full uppercase tracking-wider">
                                                         Reformer: ACTIVE
                                                     </Badge>
                                                     <Button onClick={() => setIsEditing(true)} variant="ghost" size="icon" className="w-5 h-5 sm:w-6 sm:h-6 hover:bg-muted rounded-full text-muted-foreground hover:text-foreground"><Edit className="w-3 h-3" /></Button>
                                                 </h2>
-                                                <p className="text-[10px] sm:text-sm font-medium text-[#10b981] tracking-wider sm:tracking-wide uppercase">{profileData?.profile || "General"} | {profileData?.region?.includes('/') ? profileData.region.split('/').reverse()[0].replace('_', ' ') : profileData?.region || "Global"}</p>
+                                                <p className="text-[10px] sm:text-sm font-medium text-primary tracking-wider sm:tracking-wide uppercase">{profileData?.profile || "General"} | {profileData?.region?.includes('/') ? profileData.region.split('/').reverse()[0].replace('_', ' ') : profileData?.region || "Global"}</p>
                                             </div>
                                             <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-6 gap-2.5 mt-5 w-full p-3 rounded-2xl bg-muted/40 border border-border/50 shadow-inner">
                                                 <div className="h-16 flex flex-col items-center justify-center text-center p-1 rounded-xl bg-background/50 border border-border/30">
@@ -1656,8 +1683,8 @@ function ReformersPageContent() {
                                                     <p className="text-lg font-black text-amber-500">{(Math.max(Number(profileData?.slakeCoins) || 0, Number(profileData?.slakeCredits) || 0, Number(profileData?.coins) || 0, Number(profileData?.slakeBalance) || 0)).toLocaleString()}</p>
                                                 </div>
                                                 <div className="h-16 flex flex-col items-center justify-center text-center p-1 rounded-xl bg-background/50 border border-border/30">
-                                                    <p className="text-[10px] uppercase text-muted-foreground font-black tracking-wider leading-tight flex items-center gap-1 justify-center">Rank <TrendingUp className="w-2.5 h-2.5 text-emerald-400" /></p>
-                                                    <p className="text-lg font-black text-emerald-500">#{myRank}</p>
+                                                    <p className="text-[10px] uppercase text-muted-foreground font-black tracking-wider leading-tight flex items-center gap-1 justify-center">Rank <TrendingUp className="w-2.5 h-2.5 text-primary" /></p>
+                                                    <p className="text-lg font-black text-primary">#{myRank}</p>
                                                 </div>
                                             </div>
                                         </div>
@@ -1688,7 +1715,7 @@ function ReformersPageContent() {
                                                         // In a real app, we'd fetch or have a shared constant for cert definitions
                                                         const certTitle = certId.split('-').map(w => w.charAt(0).toUpperCase() + w.slice(1)).join(' ').replace('Cert ', '');
                                                         return (
-                                                            <div key={certId} className="flex items-center gap-3 p-3 rounded-xl bg-card border border-border/50 shadow-sm hover:border-[#10b981]/30 transition-all">
+                                                            <div key={certId} className="flex items-center gap-3 p-3 rounded-xl bg-card border border-border/50 shadow-sm hover:border-primary/30 transition-all">
                                                                 <div className="w-10 h-10 rounded-lg bg-yellow-500/10 flex items-center justify-center border border-yellow-500/20 shrink-0">
                                                                     <Medal className="w-5 h-5 text-yellow-500" />
                                                                 </div>
@@ -1722,7 +1749,7 @@ function ReformersPageContent() {
                                             <p className="font-bold text-foreground text-sm truncate">{m.name}</p>
                                             <p className="text-[10px] uppercase text-muted-foreground truncate">{m.profession}</p>
                                         </div>
-                                        <Button size="sm" className="bg-[#10b981] hover:bg-[#059669] text-black font-bold shrink-0 text-xs h-7" onClick={() => approveUser(m.id)}>Approve</Button>
+                                        <Button size="sm" className="bg-primary hover:bg-primary/90 text-primary-foreground font-bold shrink-0 text-xs h-7" onClick={() => approveUser(m.id)}>Approve</Button>
                                     </div>
                                 </div>
                             ))}
@@ -1734,22 +1761,22 @@ function ReformersPageContent() {
                 )}
                 {/* Incoming Co-Reformer Requests Section */}
                 {liveMembers.filter(m => m.pendingCoWorkerId === user?.uid).length > 0 && (
-                    <div className="bg-emerald-500/10 border border-emerald-500/30 p-4 rounded-xl mb-6 shadow-sm animate-in fade-in slide-in-from-top-4 duration-500">
+                    <div className="bg-primary/10 border border-primary/30 p-4 rounded-xl mb-6 shadow-sm animate-in fade-in slide-in-from-top-4 duration-500">
                         <div className="flex items-center justify-between mb-4">
-                            <h3 className="font-bold text-emerald-700 dark:text-emerald-400 flex items-center gap-2"><Users className="w-5 h-5" /> Co-Reformer Requests</h3>
-                            <Badge variant="outline" className="bg-emerald-500/20 text-emerald-800 dark:text-emerald-400 border-emerald-500/30">Action Required</Badge>
+                            <h3 className="font-bold text-primary flex items-center gap-2"><Users className="w-5 h-5" /> Co-Reformer Requests</h3>
+                            <Badge variant="outline" className="bg-primary/20 text-primary border-primary/30">Action Required</Badge>
                         </div>
                         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                             {liveMembers.filter(m => m.pendingCoWorkerId === user?.uid).map(m => (
-                                <div key={m.id} className="flex items-center justify-between p-3 border border-emerald-500/20 bg-card dark:bg-black/40 rounded-xl hover:bg-muted/50 dark:hover:bg-black/60 transition-colors shadow-sm">
+                                <div key={m.id} className="flex items-center justify-between p-3 border border-primary/20 bg-card rounded-xl hover:bg-muted/50 transition-colors shadow-sm">
                                     <div className="flex items-center gap-3 w-full overflow-hidden">
-                                        <Avatar className="w-10 h-10 shrink-0 border border-emerald-500/30"><AvatarImage src={m.avatar} /></Avatar>
+                                        <Avatar className="w-10 h-10 shrink-0 border border-primary/30"><AvatarImage src={m.avatar} /></Avatar>
                                         <div className="min-w-0 flex-1">
                                             <p className="font-bold text-foreground text-sm truncate">{m.name}</p>
                                             <p className="text-[10px] uppercase text-muted-foreground truncate">{m.profession}</p>
                                         </div>
                                         <div className="flex gap-2 shrink-0">
-                                            <Button size="sm" className="bg-[#10b981] hover:bg-[#059669] text-black font-bold text-xs h-8 px-4" onClick={() => handleAcceptCoWorker(m.id)}>Accept</Button>
+                                            <Button size="sm" className="bg-primary hover:bg-primary/90 text-primary-foreground font-bold text-xs h-8 px-4" onClick={() => handleAcceptCoWorker(m.id)}>Accept</Button>
                                         </div>
                                     </div>
                                 </div>
@@ -1760,7 +1787,7 @@ function ReformersPageContent() {
 
                 {/* Persistent Co-op Banner */}
                 {activeCoOp && (
-                    <div className="bg-[#10b981] text-black p-3 rounded-xl mb-6 flex items-center justify-between shadow-[0_0_20px_rgba(16,185,129,0.3)] animate-pulse">
+                    <div className="bg-primary text-primary-foreground p-3 rounded-xl mb-6 flex items-center justify-between shadow-[0_0_20px_rgba(245,158,11,0.3)] animate-pulse">
                         <div className="flex items-center gap-3">
                             <Users className="w-5 h-5" />
                             <span className="font-black uppercase tracking-widest text-xs sm:text-sm">Joined as Co-Reformers</span>
@@ -1768,7 +1795,7 @@ function ReformersPageContent() {
                         <Button 
                             variant="ghost" 
                             size="sm" 
-                            className="text-black hover:bg-black/10 font-bold text-xs"
+                            className="text-primary-foreground hover:bg-black/10 font-bold text-xs"
                             onClick={() => {
                                 const params = new URLSearchParams({
                                     task: activeCoOp.taskName,
@@ -1786,10 +1813,10 @@ function ReformersPageContent() {
                 )}
 
                 {/* Smart Vector-Based Co-Reformer Matchmaking Banner */}
-                <div className="flex flex-col sm:flex-row items-center justify-between gap-3 p-4 rounded-2xl bg-gradient-to-r from-emerald-500/10 via-amber-500/10 to-teal-500/10 border border-emerald-500/30 shadow-lg mb-6">
+                <div className="flex flex-col sm:flex-row items-center justify-between gap-3 p-4 rounded-2xl bg-gradient-to-r from-primary/10 via-amber-500/10 to-orange-500/10 border border-primary/30 shadow-lg mb-6">
                     <div className="flex items-center gap-3">
-                        <div className="p-2.5 rounded-xl bg-emerald-500/20 text-emerald-400 border border-emerald-500/30">
-                            <Users className="w-5 h-5 text-emerald-400" />
+                        <div className="p-2.5 rounded-xl bg-primary/20 text-primary border border-primary/30">
+                            <Users className="w-5 h-5 text-primary" />
                         </div>
                         <div>
                             <h4 className="font-bold text-sm text-foreground">Find Your Focus Partner</h4>
@@ -1798,7 +1825,7 @@ function ReformersPageContent() {
                     </div>
                     <Button
                         onClick={handleFindPartner}
-                        className="w-full sm:w-auto bg-gradient-to-r from-emerald-500 to-teal-600 hover:from-emerald-600 hover:to-teal-700 text-black font-extrabold text-xs h-10 px-5 rounded-xl shadow-md transition-all active:scale-95"
+                        className="w-full sm:w-auto bg-gradient-to-r from-amber-500 to-orange-500 hover:from-amber-600 hover:to-orange-600 text-primary-foreground font-extrabold text-xs h-10 px-5 rounded-xl shadow-md transition-all active:scale-95"
                     >
                         <Users className="w-3.5 h-3.5 mr-1.5" />
                         Find Your Focus Partner
@@ -1806,9 +1833,9 @@ function ReformersPageContent() {
                 </div>
 
                 <div className="space-y-4 pt-2">
-                    <h3 className="text-sm font-bold tracking-widest uppercase text-gray-500 flex items-center justify-between">
+                    <h3 className="text-sm font-bold tracking-widest uppercase text-muted-foreground flex items-center justify-between">
                         <span className="flex items-center gap-2"><Users className="w-4 h-4" /> Global Leaderboard</span>
-                        <span className="text-[10px] text-[#10b981] bg-[#10b981]/10 px-2 py-1 rounded-sm border border-[#10b981]/20">LIVE SYNC</span>
+                        <span className="text-[10px] text-primary bg-primary/10 px-2 py-1 rounded-sm border border-primary/20">LIVE SYNC</span>
                     </h3>
                     
                     {/* Active Co-Reformer Session Card */}
@@ -1828,35 +1855,35 @@ function ReformersPageContent() {
                         const formattedTime = `${mins}:${secs < 10 ? "0" : ""}${secs}`;
 
                         return (
-                            <div className="bg-gradient-to-r from-emerald-500/10 to-blue-500/10 border border-emerald-500/30 p-6 rounded-2xl mb-8 shadow-xl relative overflow-hidden group border-2 animate-in fade-in zoom-in duration-500">
-                                <div className="absolute -top-12 -right-12 w-32 h-32 bg-emerald-500/10 rounded-full blur-3xl group-hover:bg-emerald-500/20 transition-all duration-700" />
+                            <div className="bg-gradient-to-r from-primary/10 to-orange-500/10 border border-primary/30 p-6 rounded-2xl mb-8 shadow-xl relative overflow-hidden group border-2 animate-in fade-in zoom-in duration-500">
+                                <div className="absolute -top-12 -right-12 w-32 h-32 bg-primary/10 rounded-full blur-3xl group-hover:bg-primary/20 transition-all duration-700" />
                                 <div className="flex flex-col md:flex-row items-center gap-6 relative z-10">
                                     <div className="relative">
-                                        <Avatar className="w-20 h-20 border-4 border-emerald-500/20 shadow-lg ring-2 ring-emerald-500/20 ring-offset-2 ring-offset-black">
+                                        <Avatar className="w-20 h-20 border-4 border-primary/20 shadow-lg ring-2 ring-primary/20 ring-offset-2 ring-offset-background">
                                             <AvatarImage src={coWorker.avatar} />
-                                            <AvatarFallback className="bg-emerald-950 text-emerald-400">{coWorker.name.charAt(0)}</AvatarFallback>
+                                            <AvatarFallback className="bg-primary/15 text-primary">{coWorker.name.charAt(0)}</AvatarFallback>
                                         </Avatar>
-                                        <span className={`absolute bottom-1 right-1 w-5 h-5 border-4 border-[#1a1a1a] rounded-full flex ${isPaused ? 'bg-amber-500' : 'bg-emerald-500 animate-pulse'}`}></span>
+                                        <span className={`absolute bottom-1 right-1 w-5 h-5 border-4 border-card rounded-full flex ${isPaused ? 'bg-amber-500' : 'bg-primary animate-pulse'}`}></span>
                                     </div>
                                     <div className="flex-1 text-center md:text-left space-y-1">
                                         <div className="flex items-center justify-center md:justify-start gap-3">
-                                            <h3 className="text-xl font-black text-white">{coWorker.name} is Focused</h3>
-                                            <Badge className="bg-emerald-500 text-black font-black text-[10px] animate-pulse">LIVE CO-OP</Badge>
+                                            <h3 className="text-xl font-black text-foreground">{coWorker.name} is Focused</h3>
+                                            <Badge className="bg-primary text-primary-foreground font-black text-[10px] animate-pulse">LIVE CO-OP</Badge>
                                         </div>
                                         <p className="text-muted-foreground font-medium flex items-center justify-center md:justify-start gap-2">
-                                            Focusing on: <span className="text-white font-bold">{s.taskName}</span>
+                                            Focusing on: <span className="text-foreground font-bold">{s.taskName}</span>
                                             {isPaused && <span className="text-amber-500 font-black text-[10px] uppercase tracking-widest">[PAUSED]</span>}
                                         </p>
                                         <div className="flex flex-col gap-2 mt-4 max-w-xs mx-auto md:mx-0">
                                             <div className="flex justify-between items-end">
-                                                <span className="text-xs font-black text-emerald-400 font-mono uppercase tracking-widest">{isPaused ? "Paused" : "Remaining"}</span>
-                                                <span className="text-lg font-black text-white font-mono">{formattedTime} · {100 - Math.round(progress)}%</span>
+                                                <span className="text-xs font-black text-primary font-mono uppercase tracking-widest">{isPaused ? "Paused" : "Remaining"}</span>
+                                                <span className="text-lg font-black text-foreground font-mono">{formattedTime} · {100 - Math.round(progress)}%</span>
                                             </div>
-                                            <div className="w-full h-3 bg-white/5 rounded-full overflow-hidden border border-white/10 p-0.5">
+                                            <div className="w-full h-3 bg-muted rounded-full overflow-hidden border border-border p-0.5">
                                                 <motion.div 
                                                     initial={{ width: 0 }}
                                                     animate={{ width: `${100 - progress}%` }}
-                                                    className={`h-full rounded-full ${isPaused ? 'bg-amber-500' : 'bg-emerald-500'} shadow-[0_0_15px_rgba(16,185,129,0.5)]`}
+                                                    className={`h-full rounded-full ${isPaused ? 'bg-amber-500' : 'bg-primary'} shadow-[0_0_15px_rgba(245,158,11,0.5)]`}
                                                 />
                                             </div>
                                         </div>
@@ -1881,14 +1908,14 @@ function ReformersPageContent() {
                                                     duration: s.duration.toString(),
                                                     expectedEndTime: s.expectedEndTime ? s.expectedEndTime.toString() : "",
                                                     category: s.category || "Co-op Session",
-                                                    color: s.color || "#10b981",
+                                                    color: s.color || "",
                                                     forceRestart: "true",
                                                     autoStart: "true"
                                                 });
                                                 window.location.href = `/timer?${params.toString()}`;
                                             }
                                         }}
-                                        className="h-16 px-10 bg-emerald-500 hover:bg-emerald-400 text-black font-black text-xl rounded-2xl shadow-[0_0_40px_rgba(16,185,129,0.3)] transition-all hover:scale-105 active:scale-95 group/btn"
+                                        className="h-16 px-10 bg-gradient-to-r from-amber-500 to-orange-500 hover:from-amber-600 hover:to-orange-600 text-primary-foreground font-black text-xl rounded-2xl shadow-[0_0_40px_rgba(245,158,11,0.3)] transition-all hover:scale-105 active:scale-95 group/btn"
                                     >
                                         <Activity className="mr-3 w-6 h-6 group-hover/btn:animate-bounce" />
                                         JOIN CO-OP
@@ -1908,21 +1935,21 @@ function ReformersPageContent() {
                                     }
                                 }}>
                                     <DialogTrigger asChild>
-                                    <div onClick={() => setSelectedUser(member)} className="cursor-pointer bg-card hover:bg-muted/50 dark:bg-[#1a1a1a] dark:hover:bg-[#222] border border-border p-4 rounded-xl flex items-center justify-between hover:border-[#10b981]/50 transition-all duration-300 shadow-sm group">
+                                    <div onClick={() => setSelectedUser(member)} className="cursor-pointer bg-card hover:bg-muted/50 border border-border p-4 rounded-xl flex items-center justify-between hover:border-primary/50 transition-all duration-300 shadow-sm group">
                                         <div className="flex items-center gap-4">
                                             <div className="relative shrink-0">
-                                                <Avatar className="w-12 h-12 border border-border group-hover:border-[#10b981]/50 transition-colors">
+                                                <Avatar className="w-12 h-12 border border-border group-hover:border-primary/50 transition-colors">
                                                     <AvatarImage src={member.avatar} />
                                                     <AvatarFallback className="bg-muted">{member.name.charAt(0)}</AvatarFallback>
                                                 </Avatar>
-                                                {member.online && <span className="absolute bottom-0 right-0 w-3.5 h-3.5 bg-[#10b981] border-2 border-card dark:border-[#1a1a1a] rounded-full flex" style={{ boxShadow: "0 0 8px rgba(16,185,129,0.8)" }}></span>}
+                                                {member.online && <span className="absolute bottom-0 right-0 w-3.5 h-3.5 bg-primary border-2 border-card rounded-full flex" style={{ boxShadow: "0 0 8px rgba(245,158,11,0.8)" }}></span>}
                                             </div>
                                             <div className="flex-1 overflow-hidden">
                                                 <div className="flex items-center gap-2">
                                                     <h4 className="font-bold text-sm truncate text-foreground">{member.name}</h4>
                                                     {member.isPrivate && <LockKeyhole className="w-3 h-3 text-muted-foreground" />}
                                                 </div>
-                                                <p className={`text-xs font-medium truncate mt-0.5 tracking-wide ${member.online ? 'text-emerald-600 dark:text-[#10b981]' : 'text-muted-foreground'}`}>{member.status}</p>
+                                                <p className={`text-xs font-medium truncate mt-0.5 tracking-wide ${member.online ? 'text-primary' : 'text-muted-foreground'}`}>{member.status}</p>
                                                 <div className="flex items-center gap-2 mt-1.5 text-muted-foreground">
                                                     <div className="flex items-center gap-1 opacity-80">
                                                         <MapPin className="w-3 h-3" />
@@ -1949,13 +1976,13 @@ function ReformersPageContent() {
                                             </div>
                                             <div className="text-center pr-2 border-l border-border/50 pl-3 md:pl-4">
                                                 <p className="text-xs font-black text-foreground leading-tight">{isNaN(Number(member.streak)) ? 0 : Math.max(0, Number(member.streak))}</p>
-                                                <p className="text-[9px] uppercase tracking-widest text-emerald-600 dark:text-[#10b981] font-bold">Streak</p>
+                                                <p className="text-[9px] uppercase tracking-widest text-primary font-bold">Streak</p>
                                             </div>
                                         </div>
                                     </div>
                                 </DialogTrigger>
 
-                                <DialogContent className="bg-card dark:bg-[#1a1a1a] border-border text-foreground w-[96vw] max-w-[400px] max-h-[92vh] overflow-x-hidden overflow-y-auto p-0 rounded-2xl shadow-2xl">
+                                <DialogContent className="bg-card border-border text-foreground w-[96vw] max-w-[400px] max-h-[92vh] overflow-x-hidden overflow-y-auto p-0 rounded-2xl shadow-2xl">
                                     <DialogHeader className="hidden">
                                         <DialogTitle>Profile Actions</DialogTitle>
                                     </DialogHeader>
@@ -1973,7 +2000,7 @@ function ReformersPageContent() {
                                                         </Avatar>
                                                         <div>
                                                             <h3 className="font-bold text-sm leading-tight text-foreground">{member.name}</h3>
-                                                            <p className={`text-[10px] font-medium ${member.online ? 'text-[#10b981]' : 'text-gray-500'}`}>
+                                                            <p className={`text-[10px] font-medium ${member.online ? 'text-primary' : 'text-muted-foreground'}`}>
                                                                 {member.online ? "Online: " + member.status : "Offline"}
                                                             </p>
                                                         </div>
@@ -1983,8 +2010,8 @@ function ReformersPageContent() {
 
                                             <div className="flex-1 overflow-y-auto p-4 space-y-4 bg-background">
                                                 {conversation.length === 0 ? (
-                                                    <div className="text-center text-gray-500 text-xs italic mt-8 bg-muted/30 p-4 rounded-xl inline-block mx-auto flex flex-col items-center gap-2 border border-border/50">
-                                                        <MessageSquare className="w-6 h-6 text-gray-600" />
+                                                    <div className="text-center text-muted-foreground text-xs italic mt-8 bg-muted/30 p-4 rounded-xl inline-block mx-auto flex flex-col items-center gap-2 border border-border/50">
+                                                        <MessageSquare className="w-6 h-6 text-muted-foreground" />
                                                         No messages yet. Say hi and start holding each other accountable!
                                                     </div>
                                                 ) : (
@@ -1992,13 +2019,13 @@ function ReformersPageContent() {
                                                         const isMe = msg.senderId === user?.uid;
                                                         return (
                                                             <div key={msg.id} className={`flex ${isMe ? 'justify-end' : 'justify-start'}`}>
-                                                                <div className={`max-w-[75%] p-3 rounded-2xl text-sm leading-snug shadow-sm ${isMe ? 'bg-[#10b981] text-black rounded-tr-sm' : 'bg-muted text-foreground rounded-tl-sm border border-border'}`}>
+                                                                <div className={`max-w-[75%] p-3 rounded-2xl text-sm leading-snug shadow-sm ${isMe ? 'bg-primary text-primary-foreground rounded-tr-sm' : 'bg-muted text-foreground rounded-tl-sm border border-border'}`}>
                                                                     {msg.text}
                                                                     {msg.coOpSessionId && (
                                                                         <div className="mt-3 pt-3 border-t border-black/10">
                                                                             <Button 
                                                                                 size="sm" 
-                                                                                className="w-full bg-black text-[#10b981] hover:bg-black/80 font-black text-[10px] uppercase tracking-tighter"
+                                                                                className="w-full bg-background text-primary hover:bg-background/80 font-black text-[10px] uppercase tracking-tighter"
                                                                                 onClick={async () => {
                                                                                     await joinSession(msg.coOpSessionId);
                                                                                     // Find the session data to get task info
@@ -2028,7 +2055,7 @@ function ReformersPageContent() {
                                                 )}
                                             </div>
 
-                                            <div className="flex gap-2 p-2 bg-card dark:bg-[#1a1a1a] border-t border-border overflow-x-auto no-scrollbar scroll-smooth">
+                                            <div className="flex gap-2 p-2 bg-card border-t border-border overflow-x-auto no-scrollbar scroll-smooth">
                                                 {whatsappJoinLink && (
                                                     <Button
                                                         onClick={() => window.open(whatsappJoinLink, "_blank")}
@@ -2060,30 +2087,30 @@ function ReformersPageContent() {
                                                     🔥 Share Streak
                                                 </Button>
                                             </div>
-                                            <form onSubmit={handleSendMessage} className="p-3 border-t border-border flex gap-2 bg-card dark:bg-[#1a1a1a]">
+                                            <form onSubmit={handleSendMessage} className="p-3 border-t border-border flex gap-2 bg-card">
                                                 <Input
                                                     value={messageText}
                                                     onChange={(e) => setMessageText(e.target.value)}
                                                     placeholder="Message securely..."
-                                                    className="bg-muted/50 border-[#333] focus-visible:ring-1 focus-visible:ring-[#10b981] rounded-full h-10 px-4 placeholder:text-gray-500"
+                                                    className="bg-muted/50 border-border focus-visible:ring-1 focus-visible:ring-primary rounded-full h-10 px-4 placeholder:text-muted-foreground"
                                                 />
-                                                <Button type="submit" size="icon" className="bg-[#10b981] hover:bg-[#059669] text-black shrink-0 rounded-full h-10 w-10 shadow-[0_0_15px_rgba(16,185,129,0.3)]"><Send className="w-4 h-4 ml-0.5" /></Button>
+                                                <Button type="submit" size="icon" className="bg-primary hover:bg-primary/90 text-primary-foreground shrink-0 rounded-full h-10 w-10 shadow-[0_0_15px_rgba(245,158,11,0.3)]"><Send className="w-4 h-4 ml-0.5" /></Button>
                                             </form>
                                         </div>
                                     ) : (
                                         <div className="p-6">
                                             <div className="pt-4 text-center space-y-4">
                                                 <div className="relative inline-block mx-auto group">
-                                                    <Avatar className="w-28 h-28 border-4 border-[#10b981]/30 mx-auto shadow-xl transition-transform hover:scale-105">
+                                                    <Avatar className="w-28 h-28 border-4 border-primary/30 mx-auto shadow-xl transition-transform hover:scale-105">
                                                         <AvatarImage src={member.avatar} />
                                                         <AvatarFallback className="bg-muted">{member.name.charAt(0)}</AvatarFallback>
                                                     </Avatar>
-                                                    {member.online && <div className="absolute bottom-1 right-2 bg-[#10b981] w-5 h-5 border-[3px] border-card dark:border-[#1a1a1a] rounded-full shadow-[0_0_10px_rgba(16,185,129,0.8)]"></div>}
+                                                    {member.online && <div className="absolute bottom-1 right-2 bg-primary w-5 h-5 border-[3px] border-card rounded-full shadow-[0_0_10px_rgba(245,158,11,0.8)]"></div>}
                                                 </div>
 
                                                 <div>
                                                     <h2 className="text-2xl font-black text-foreground">{member.name}</h2>
-                                                    <p className="text-sm font-medium text-[#10b981] tracking-wide uppercase mt-1">{member.profession} | {member.location}</p>
+                                                    <p className="text-sm font-medium text-primary tracking-wide uppercase mt-1">{member.profession} | {member.location}</p>
                                                 </div>
 
                                                 {member.isPrivate ? (
@@ -2118,7 +2145,7 @@ function ReformersPageContent() {
                                                             </div>
                                                             <div className="text-center w-full">
                                                                 <div className="text-[10px] text-muted-foreground font-black uppercase tracking-wider mb-1 truncate">Certs</div>
-                                                                <div className="text-base sm:text-lg font-black text-emerald-600 dark:text-[#10b981] truncate">{isNaN(Number(member.streak)) ? 0 : Math.floor(Math.max(0, Number(member.streak)) / 7)}</div>
+                                                                <div className="text-base sm:text-lg font-black text-primary truncate">{isNaN(Number(member.streak)) ? 0 : Math.floor(Math.max(0, Number(member.streak)) / 7)}</div>
                                                             </div>
                                                             <div className="text-center w-full">
                                                                 <div className="text-[10px] text-muted-foreground font-black uppercase tracking-wider mb-1 truncate">Tasks</div>
@@ -2143,8 +2170,8 @@ function ReformersPageContent() {
 
                                                 {isMemberMe(member) || (selectedUser && isMemberMe(selectedUser)) ? (
                                                     <div className="pt-6 border-t border-border w-full flex flex-col items-center gap-3">
-                                                        <div className="w-full text-center text-xs font-bold py-3.5 px-4 text-emerald-400 bg-emerald-500/10 rounded-2xl border border-emerald-500/30 shadow-[0_0_20px_rgba(16,185,129,0.15)] flex items-center justify-center gap-2">
-                                                            <Sparkles className="w-4 h-4 text-emerald-400" />
+                                                        <div className="w-full text-center text-xs font-bold py-3.5 px-4 text-primary bg-primary/10 rounded-2xl border border-primary/30 shadow-[0_0_20px_rgba(245,158,11,0.15)] flex items-center justify-center gap-2">
+                                                            <Sparkles className="w-4 h-4 text-primary" />
                                                             This is your Reformers profile
                                                         </div>
                                                         <Button 
@@ -2157,7 +2184,7 @@ function ReformersPageContent() {
                                                     </div>
                                                 ) : (
                                                     <div className="grid grid-cols-2 gap-3 pt-6 border-t border-border w-full">
-                                                        <Button onClick={handleFollow} className={`w-full font-extrabold h-12 text-xs sm:text-sm shadow-md transition-all ${isFollowing ? 'bg-muted text-foreground hover:bg-muted/80 border border-border' : 'bg-[#10b981] text-black hover:bg-[#059669]'}`}>
+                                                        <Button onClick={handleFollow} className={`w-full font-extrabold h-12 text-xs sm:text-sm shadow-md transition-all ${isFollowing ? 'bg-muted text-foreground hover:bg-muted/80 border border-border' : 'bg-primary text-primary-foreground hover:bg-primary/90'}`}>
                                                             {isFollowing ? "Following" : "Follow"}
                                                         </Button>
                                                         {!member.isPrivate && <Button onClick={() => setChatMode(true)} variant="secondary" className="w-full bg-muted hover:bg-muted/80 text-foreground h-12 px-3 shadow-md border border-border text-xs sm:text-sm"><MessageSquare className="w-4 h-4 mr-2" /> Text</Button>}
@@ -2168,7 +2195,7 @@ function ReformersPageContent() {
                                                                 Unlink Co-Reformer
                                                             </Button>
                                                         ) : (peerLatestData?.pendingCoWorkerId === user?.uid || member.pendingCoWorkerId === user?.uid) ? (
-                                                            <Button onClick={() => handleAcceptCoWorker(member.id)} variant="default" className="w-full font-black h-14 text-sm bg-emerald-500 text-black hover:bg-emerald-400 shadow-[0_0_20px_rgba(16,185,129,0.3)] leading-tight uppercase tracking-widest">
+                                                            <Button onClick={() => handleAcceptCoWorker(member.id)} variant="default" className="w-full font-black h-14 text-sm bg-primary text-primary-foreground hover:bg-primary/90 shadow-[0_0_20px_rgba(245,158,11,0.3)] leading-tight uppercase tracking-widest">
                                                                 🤝 Accept & Start Co-op
                                                             </Button>
                                                         ) : profileData?.pendingCoWorkerId === member.id ? (
@@ -2181,7 +2208,7 @@ function ReformersPageContent() {
                                                                 </Button>
                                                             </div>
                                                         ) : (
-                                                            <Button onClick={() => handleConnectCoWorker(member.id)} variant="outline" className="w-full font-extrabold h-12 text-xs sm:text-sm bg-emerald-500/10 text-emerald-700 dark:text-emerald-400 border-emerald-500/30 hover:bg-emerald-500/20 leading-tight">
+                                                            <Button onClick={() => handleConnectCoWorker(member.id)} variant="outline" className="w-full font-extrabold h-12 text-xs sm:text-sm bg-primary/10 text-primary border-primary/30 hover:bg-primary/20 leading-tight">
                                                                 Connect as Co-Reformer
                                                             </Button>
                                                         )}
@@ -2218,24 +2245,24 @@ function ReformersPageContent() {
                 </Tabs>
 
                 <Dialog open={showTunedPopup} onOpenChange={setShowTunedPopup}>
-                    <DialogContent className="bg-card dark:bg-slate-950/95 border-emerald-500/50 text-foreground dark:text-white text-center p-12 rounded-[2.5rem] backdrop-blur-xl shadow-2xl sm:max-w-md">
+                    <DialogContent className="bg-card border-primary/50 text-foreground text-center p-12 rounded-[2.5rem] backdrop-blur-xl shadow-2xl sm:max-w-md">
                         <motion.div
                             initial={{ scale: 0.8, opacity: 0 }}
                             animate={{ scale: 1, opacity: 1 }}
                             className="space-y-6"
                         >
-                            <div className="w-24 h-24 bg-emerald-500/20 rounded-full flex items-center justify-center mx-auto border-2 border-emerald-500/30">
-                                <Zap className="w-12 h-12 text-emerald-400 animate-pulse" />
+                            <div className="w-24 h-24 bg-primary/20 rounded-full flex items-center justify-center mx-auto border-2 border-primary/30">
+                                <Zap className="w-12 h-12 text-primary animate-pulse" />
                             </div>
-                            <h2 className="text-3xl font-black tracking-tight text-emerald-400">REFORMER ACTIVATED!</h2>
-                            <p className="text-slate-400 leading-relaxed">
+                            <h2 className="text-3xl font-black tracking-tight text-primary">REFORMER ACTIVATED!</h2>
+                            <p className="text-muted-foreground leading-relaxed">
                                 Welcome, Reformer. Your routine has been automatically aligned with the
-                                <span className="text-emerald-400 font-bold"> MOVERS</span> protocol.
+                                <span className="text-primary font-bold"> MOVERS</span> protocol.
                                 Refresh your homescreen to see your new path.
                             </p>
                             <div className="pt-4 flex justify-center gap-2">
                                 {['M', 'O', 'V', 'E', 'R', 'S'].map(l => (
-                                    <div key={l} className="w-8 h-8 rounded-lg bg-emerald-500/10 flex items-center justify-center text-emerald-400 font-black text-sm border border-emerald-500/20">{l}</div>
+                                    <div key={l} className="w-8 h-8 rounded-lg bg-primary/10 flex items-center justify-center text-primary font-black text-sm border border-primary/20">{l}</div>
                                 ))}
                             </div>
                         </motion.div>
@@ -2244,10 +2271,10 @@ function ReformersPageContent() {
 
                 {/* Co-Reformer Matchmaking & JEV Synergy Modal */}
                 <Dialog open={isMatchmakingModalOpen} onOpenChange={setIsMatchmakingModalOpen}>
-                    <DialogContent className="bg-card dark:bg-[#141414] border-emerald-500/30 text-foreground w-[96vw] max-w-xl max-h-[92vh] overflow-y-auto p-6 rounded-2xl shadow-2xl">
+                    <DialogContent className="bg-card border-primary/30 text-foreground w-[96vw] max-w-xl max-h-[92vh] overflow-y-auto p-6 rounded-2xl shadow-2xl">
                         <DialogHeader>
                             <DialogTitle className="text-xl font-black text-foreground flex items-center gap-2">
-                                <Users className="w-5 h-5 text-emerald-400" />
+                                <Users className="w-5 h-5 text-primary" />
                                 Find Your Focus Partner
                             </DialogTitle>
                             <DialogDescription className="text-xs text-muted-foreground">
@@ -2257,7 +2284,7 @@ function ReformersPageContent() {
 
                         {isSearchingPartners ? (
                             <div className="py-12 flex flex-col items-center justify-center space-y-4 text-center">
-                                <Loader2 className="w-10 h-10 animate-spin text-emerald-400" />
+                                <Loader2 className="w-10 h-10 animate-spin text-primary" />
                                 <div>
                                     <p className="font-bold text-sm text-foreground">Finding matching focus partners...</p>
                                     <p className="text-xs text-muted-foreground mt-1">Checking routines and focus hours to find your best accountability partner.</p>
@@ -2285,26 +2312,26 @@ function ReformersPageContent() {
                                                     onClick={() => handleSelectCandidate(c)}
                                                     className={`p-3 rounded-xl border text-left flex items-center justify-between transition-all ${
                                                         isSelected
-                                                            ? 'bg-emerald-500/15 border-emerald-500/50 ring-1 ring-emerald-500/50'
+                                                            ? 'bg-primary/15 border-primary/50 ring-1 ring-primary/50'
                                                             : 'bg-muted/40 border-border/60 hover:bg-muted/70'
                                                     }`}
                                                 >
                                                     <div className="flex items-center gap-3 min-w-0">
-                                                        <Avatar className="w-10 h-10 shrink-0 border border-emerald-500/30">
+                                                        <Avatar className="w-10 h-10 shrink-0 border border-primary/30">
                                                             <AvatarImage src={c.avatar} />
                                                             <AvatarFallback>{c.name.charAt(0)}</AvatarFallback>
                                                         </Avatar>
                                                         <div className="min-w-0">
                                                             <div className="flex items-center gap-2">
                                                                 <p className="font-bold text-sm truncate text-foreground">{c.name}</p>
-                                                                <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse" />
+                                                                <span className="w-2 h-2 rounded-full bg-primary animate-pulse" />
                                                             </div>
                                                             <p className="text-[11px] text-muted-foreground truncate">
                                                                 {c.profession} • {(c.reformerPreference || 'morning_primer').replace('_', ' ')}
                                                             </p>
                                                         </div>
                                                     </div>
-                                                    <Badge className="bg-emerald-500/20 text-emerald-400 border-emerald-500/40 text-xs font-bold font-mono">
+                                                    <Badge className="bg-primary/20 text-primary border-primary/40 text-xs font-bold font-mono">
                                                         {Math.round(c.similarity * 100)}% Routine Match • {c.reformerPreference?.includes('morning') ? 'Morning Focus' : 'Evening Focus'}
                                                     </Badge>
                                                 </button>
@@ -2315,14 +2342,14 @@ function ReformersPageContent() {
 
                                 {/* JEV Synergy Evaluation Dynamic Card */}
                                 {selectedMatch && (
-                                    <div className="p-4 rounded-xl bg-gradient-to-br from-emerald-950/40 via-background to-teal-950/40 border border-emerald-500/30 space-y-3">
+                                    <div className="p-4 rounded-xl bg-gradient-to-br from-amber-500/10 via-background to-orange-500/10 border border-primary/30 space-y-3">
                                         <div className="flex items-center justify-between">
-                                            <span className="text-xs font-extrabold uppercase tracking-wider text-emerald-400 flex items-center gap-1.5">
+                                            <span className="text-xs font-extrabold uppercase tracking-wider text-primary flex items-center gap-1.5">
                                                 <Zap className="w-3.5 h-3.5" />
                                                 Focus Compatibility & Shared Routine
                                             </span>
                                             {isSynergyLoading && (
-                                                <Loader2 className="w-3.5 h-3.5 animate-spin text-emerald-400" />
+                                                <Loader2 className="w-3.5 h-3.5 animate-spin text-primary" />
                                             )}
                                         </div>
 
@@ -2332,8 +2359,8 @@ function ReformersPageContent() {
                                             </p>
                                         ) : synergyData ? (
                                             <div className="space-y-2.5">
-                                                <div className="p-3 rounded-lg bg-emerald-500/10 border border-emerald-500/20 text-xs">
-                                                    <p className="font-extrabold text-emerald-300">
+                                                <div className="p-3 rounded-lg bg-primary/10 border border-primary/20 text-xs">
+                                                    <p className="font-extrabold text-primary">
                                                         {synergyData.compatibilityBadge}
                                                     </p>
                                                 </div>
@@ -2351,7 +2378,7 @@ function ReformersPageContent() {
 
                                                 <Button
                                                     onClick={handleStartCoOpFromSynergy}
-                                                    className="w-full h-11 bg-gradient-to-r from-emerald-500 to-teal-500 hover:from-emerald-600 hover:to-teal-600 text-black font-extrabold text-sm rounded-xl shadow-lg mt-2"
+                                                    className="w-full h-11 bg-gradient-to-r from-amber-500 to-orange-500 hover:from-amber-600 hover:to-orange-600 text-primary-foreground font-extrabold text-sm rounded-xl shadow-lg mt-2"
                                                 >
                                                     <Activity className="w-4 h-4 mr-2" />
                                                     Start Co-Op Session with {selectedMatch.name} ({synergyData.recommendedDurationMinutes}m)
@@ -2371,7 +2398,7 @@ function ReformersPageContent() {
 
 export default function ReformersPage() {
     return (
-        <Suspense fallback={<div className="min-h-screen bg-black flex items-center justify-center"><Loader2 className="w-12 h-12 animate-spin text-emerald-500" /></div>}>
+        <Suspense fallback={<div className="min-h-screen bg-background flex items-center justify-center"><Loader2 className="w-12 h-12 animate-spin text-primary" /></div>}>
             <ReformersPageContent />
         </Suspense>
     );

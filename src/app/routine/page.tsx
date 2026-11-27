@@ -442,7 +442,7 @@ function RoutinePageComponent() {
 
   return (
     <>
-      <div className="flex flex-col h-screen">
+      <div className="flex flex-col h-screen bg-background text-foreground">
         {/* Sticky Fixed Header */}
         <header className="fixed top-0 left-0 right-0 w-full bg-background/80 backdrop-blur-md border-b border-border/50 z-10">
           <div className="w-full flex h-20 items-center justify-between px-4 sm:px-6 md:px-8 lg:px-12">
@@ -463,9 +463,9 @@ function RoutinePageComponent() {
                   setTunerProfileToEdit(null);
                   setIsTunerModalOpen(true);
                 }}
-                className="bg-gradient-to-r from-emerald-500 to-teal-500 hover:from-emerald-600 hover:to-teal-600 text-black font-extrabold text-xs sm:text-sm shadow-lg shadow-emerald-500/20 rounded-xl gap-1.5 h-10 px-3.5 sm:px-4 shrink-0"
+                className="bg-gradient-to-r from-amber-500 to-orange-500 hover:from-amber-600 hover:to-orange-600 text-primary-foreground font-extrabold text-xs sm:text-sm shadow-lg shadow-primary/20 rounded-xl gap-1.5 h-10 px-3.5 sm:px-4 shrink-0"
               >
-                <SlidersHorizontal className="w-4 h-4 text-black" />
+                <SlidersHorizontal className="w-4 h-4" />
                 <span className="hidden sm:inline">Tune My Schedule</span>
                 <span className="sm:hidden font-bold">Tune</span>
               </Button>
@@ -485,7 +485,7 @@ function RoutinePageComponent() {
                 {/* Header Row: Title + Active Status + Primary Tweak Button */}
                 <div className="flex items-center justify-between gap-3">
                   <div className="flex items-center gap-2.5 min-w-0">
-                    <div className="p-2 rounded-xl bg-purple-500/10 text-purple-400 border border-purple-500/20 shrink-0">
+                    <div className="p-2 rounded-xl bg-primary/10 text-primary border border-primary/20 shrink-0">
                       <Layers className="w-4 h-4 sm:w-5 sm:h-5" />
                     </div>
                     <div className="min-w-0">
@@ -494,12 +494,12 @@ function RoutinePageComponent() {
                           Active Schedule
                         </span>
                         {activeCustomProfile ? (
-                          <span className="text-[10px] font-mono font-bold px-2 py-0.5 rounded-full bg-emerald-500/20 text-emerald-400 border border-emerald-500/30 flex items-center gap-1">
+                          <span className="text-[10px] font-mono font-bold px-2 py-0.5 rounded-full bg-primary/20 text-primary border border-primary/30 flex items-center gap-1">
                             {activeCustomProfile.isShared && <span>🌐 Live •</span>}
                             Tuned Profile
                           </span>
                         ) : (
-                          <span className="text-[10px] font-mono font-bold px-2 py-0.5 rounded-full bg-blue-500/20 text-blue-400 border border-blue-500/30">
+                          <span className="text-[10px] font-mono font-bold px-2 py-0.5 rounded-full bg-amber-500/15 text-amber-500 border border-amber-500/30">
                             Default Template
                           </span>
                         )}
@@ -513,9 +513,9 @@ function RoutinePageComponent() {
                       setTunerProfileToEdit(activeCustomProfile || null);
                       setIsTunerModalOpen(true);
                     }}
-                    className="h-8 sm:h-9 px-3 text-xs font-bold rounded-xl bg-emerald-500/20 text-emerald-300 hover:bg-emerald-500/30 border border-emerald-500/40 shrink-0 gap-1.5 shadow-sm"
+                    className="h-8 sm:h-9 px-3 text-xs font-bold rounded-xl bg-primary/15 text-primary hover:bg-primary/25 border border-primary/35 shrink-0 gap-1.5 shadow-sm"
                   >
-                    <SlidersHorizontal className="w-3.5 h-3.5 text-emerald-400" />
+                    <SlidersHorizontal className="w-3.5 h-3.5 text-primary" />
                     <span>{activeCustomProfile ? 'Tweak' : 'Tune'}</span>
                   </Button>
                 </div>
@@ -526,7 +526,7 @@ function RoutinePageComponent() {
                     <DropdownMenuTrigger asChild>
                       <Button
                         variant="outline"
-                        className="flex-1 min-w-0 h-10 text-xs sm:text-sm font-bold justify-between rounded-xl border-border/80 bg-background/60 hover:border-purple-500/50 px-3"
+                        className="flex-1 min-w-0 h-10 text-xs sm:text-sm font-bold justify-between rounded-xl border-border/80 bg-background/60 hover:border-primary/50 px-3"
                       >
                         <span className="truncate">
                           {activeCustomProfile
@@ -545,7 +545,7 @@ function RoutinePageComponent() {
                         className="rounded-xl flex items-center justify-between text-xs py-2 cursor-pointer"
                       >
                         <span>Default ({profile || 'General'})</span>
-                        {!activeCustomProfile && <Check className="w-4 h-4 text-emerald-400" />}
+                        {!activeCustomProfile && <Check className="w-4 h-4 text-primary" />}
                       </DropdownMenuItem>
 
                       {customProfiles.length > 0 && (
@@ -562,7 +562,7 @@ function RoutinePageComponent() {
                             >
                               <span className="truncate">{cp.name}</span>
                               {activeProfileId === cp.id && (
-                                <Check className="w-4 h-4 text-emerald-400" />
+                                <Check className="w-4 h-4 text-primary" />
                               )}
                             </DropdownMenuItem>
                           ))}
@@ -575,13 +575,13 @@ function RoutinePageComponent() {
                           setTunerProfileToEdit(null);
                           setIsTunerModalOpen(true);
                         }}
-                        className="rounded-xl text-xs py-2 text-emerald-400 cursor-pointer gap-2 font-bold"
+                        className="rounded-xl text-xs py-2 text-primary cursor-pointer gap-2 font-bold"
                       >
                         <SlidersHorizontal className="w-3.5 h-3.5" /> + Tune New Schedule
                       </DropdownMenuItem>
                       <DropdownMenuItem
                         onClick={() => setIsImportDropzoneOpen((prev) => !prev)}
-                        className="rounded-xl text-xs py-2 text-purple-400 cursor-pointer gap-2"
+                        className="rounded-xl text-xs py-2 text-amber-500 cursor-pointer gap-2"
                       >
                         <Upload className="w-3.5 h-3.5" /> Import .dm Routine
                       </DropdownMenuItem>
@@ -597,7 +597,7 @@ function RoutinePageComponent() {
                           size="sm"
                           disabled={isPublishingRoutine}
                           onClick={handleShareActiveRoutine}
-                          className="h-10 w-10 p-0 rounded-xl border-border/80 hover:border-purple-500/50 hover:bg-purple-500/10 text-purple-400 shrink-0"
+                          className="h-10 w-10 p-0 rounded-xl border-border/80 hover:border-primary/50 hover:bg-primary/10 text-primary shrink-0"
                           title="Publish routine to community"
                         >
                           {isPublishingRoutine ? (
@@ -611,7 +611,7 @@ function RoutinePageComponent() {
                           variant="outline"
                           size="sm"
                           onClick={handleExportActiveRoutine}
-                          className="h-10 w-10 p-0 rounded-xl border-border/80 hover:border-blue-500/50 hover:bg-blue-500/10 text-blue-400 shrink-0"
+                          className="h-10 w-10 p-0 rounded-xl border-border/80 hover:border-primary/50 hover:bg-primary/10 text-primary shrink-0"
                           title="Download .dm container to device"
                         >
                           <Download className="w-4 h-4" />
@@ -623,7 +623,7 @@ function RoutinePageComponent() {
                       variant="outline"
                       size="sm"
                       onClick={() => setIsImportDropzoneOpen((prev) => !prev)}
-                      className="h-10 w-10 p-0 rounded-xl border-border/80 hover:border-emerald-500/50 hover:bg-emerald-500/10 text-emerald-400 shrink-0"
+                      className="h-10 w-10 p-0 rounded-xl border-border/80 hover:border-primary/50 hover:bg-primary/10 text-primary shrink-0"
                       title="Import a .dm routine file"
                     >
                       <Upload className="w-4 h-4" />
@@ -774,10 +774,10 @@ function RoutinePageComponent() {
                   </CardContent>
                 </Card>
 
-                <Card className="border-emerald-500/30 bg-emerald-500/5">
+                <Card className="border-primary/30 bg-primary/5">
                   <CardHeader>
                     <CardTitle className="font-headline text-lg flex items-center gap-2">
-                      <Sparkles className="w-5 h-5 text-emerald-500" />
+                      <Sparkles className="w-5 h-5 text-primary" />
                       18-Profession Universal MOVERS Wrapper
                     </CardTitle>
                     <CardDescription>Select your energy synchronization template for {profile || "your routine"}.</CardDescription>
@@ -789,12 +789,12 @@ function RoutinePageComponent() {
                       className={cn(
                         "w-full max-w-full min-w-0 flex flex-col items-start gap-1.5 h-auto p-4 text-left whitespace-normal break-words transition-all",
                         reformerPreference === 'morning_primer'
-                          ? "bg-emerald-600 hover:bg-emerald-700 text-white shadow-md shadow-emerald-500/20"
-                          : "hover:border-emerald-500/50"
+                          ? "bg-gradient-to-r from-amber-500 to-orange-500 hover:from-amber-600 hover:to-orange-600 text-primary-foreground shadow-md shadow-primary/20 border-none"
+                          : "hover:border-primary/50"
                       )}
                     >
                       <span className="font-bold flex items-center gap-2">
-                        <Sun className="w-4 h-4 shrink-0 text-amber-400" />
+                        <Sun className={cn("w-4 h-4 shrink-0", reformerPreference === 'morning_primer' ? "text-primary-foreground" : "text-primary")} />
                         The Morning Primer
                       </span>
                       <span className="text-xs opacity-85 whitespace-normal break-words leading-relaxed w-full">
@@ -807,12 +807,12 @@ function RoutinePageComponent() {
                       className={cn(
                         "w-full max-w-full min-w-0 flex flex-col items-start gap-1.5 h-auto p-4 text-left whitespace-normal break-words transition-all",
                         reformerPreference === 'evening_restorer'
-                          ? "bg-indigo-600 hover:bg-indigo-700 text-white shadow-md shadow-indigo-500/20"
-                          : "hover:border-indigo-500/50"
+                          ? "bg-primary hover:bg-primary/90 text-primary-foreground shadow-md shadow-primary/20 border-none"
+                          : "hover:border-primary/50"
                       )}
                     >
                       <span className="font-bold flex items-center gap-2">
-                        <Moon className="w-4 h-4 shrink-0 text-indigo-300" />
+                        <Moon className={cn("w-4 h-4 shrink-0", reformerPreference === 'evening_restorer' ? "text-primary-foreground" : "text-primary")} />
                         The Evening Restorer
                       </span>
                       <span className="text-xs opacity-85 whitespace-normal break-words leading-relaxed w-full">
@@ -868,9 +868,9 @@ function RoutinePageComponent() {
                       size="sm"
                       onClick={handleGenerateAIRoutine} 
                       disabled={isGeneratingAI}
-                      className="bg-blue-600/10 hover:bg-blue-600/20 border-blue-500/30 text-blue-400 gap-2 rounded-xl transition-all"
+                      className="bg-primary/10 hover:bg-primary/20 border-primary/30 text-primary gap-2 rounded-xl transition-all"
                     >
-                      {isGeneratingAI ? <Loader2 className="w-4 h-4 animate-spin text-blue-400" /> : <Wand2 className="w-4 h-4 text-blue-400" />}
+                      {isGeneratingAI ? <Loader2 className="w-4 h-4 animate-spin text-primary" /> : <Wand2 className="w-4 h-4 text-primary" />}
                       {isGeneratingAI ? "Designing..." : "Auto-Plan"}
                     </Button>
 
@@ -881,7 +881,7 @@ function RoutinePageComponent() {
                         setTunerProfileToEdit(null);
                         setIsTunerModalOpen(true);
                       }}
-                      className="border-emerald-500/40 text-emerald-400 hover:bg-emerald-500/10 rounded-xl gap-1.5"
+                      className="border-primary/40 text-primary hover:bg-primary/10 rounded-xl gap-1.5"
                     >
                       <SlidersHorizontal className="w-4 h-4" />
                       Tune Schedule

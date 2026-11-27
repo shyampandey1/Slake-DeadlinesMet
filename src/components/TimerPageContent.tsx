@@ -37,7 +37,7 @@ export default function TimerPageContent() {
   const expectedEndTime = expectedEndTimeStr ? parseInt(expectedEndTimeStr, 10) : undefined;
   const coOpSessionId = searchParams.get('coOpSessionId') ?? undefined;
   const autoStart = searchParams.get('autoStart') === 'true';
-  const forceRestart = searchParams.get('forceRestart') === 'true' || autoStart;
+  const forceRestart = searchParams.get('forceRestart') === 'true';
   const [isReady, setIsReady] = useState(false);
 
   useEffect(() => {

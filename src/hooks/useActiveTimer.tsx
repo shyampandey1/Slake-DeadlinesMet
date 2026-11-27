@@ -22,6 +22,7 @@ interface ActiveTimer {
 interface TimerContextType {
     activeTimer: ActiveTimer | null;
     isInitialized: boolean;
+    lastRemoteUpdateAt: number;
     focusInterval: number;
     setFocusInterval: (interval: number) => void;
     startTimer: (timer: Omit<ActiveTimer, 'expectedEndTime' | 'isPaused'> & { expectedEndTime?: number; coOpSessionId?: string; taskId?: string }) => void;
@@ -32,12 +33,33 @@ interface TimerContextType {
 const TimerContext = createContext<TimerContextType | undefined>(undefined);
 
 const STORAGE_KEY = 'deadlinesmet_active_timer';
+const DEVICE_ID_KEY = 'deadlinesmet_device_id';
+
+function getDeviceId(): string {
+    if (typeof window === 'undefined') return 'server';
+    try {
+        let id = sessionStorage.getItem(DEVICE_ID_KEY);
+        if (!id) {
+            id = `dev_${Date.now()}_${Math.random().toString(36).slice(2, 10)}`;
+            sessionStorage.setItem(DEVICE_ID_KEY, id);
+        }
+        return id;
+    } catch {
+        return `dev_mem_${Math.random().toString(36).slice(2, 10)}`;
+    }
+}
 
 export const TimerProvider = ({ children }: { children: ReactNode }) => {
     const [activeTimer, setActiveTimer] = useState<ActiveTimer | null>(null);
+    const [lastRemoteUpdateAt, setLastRemoteUpdateAt] = useState<number>(0);
     const [focusInterval, setFocusIntervalState] = useState<number>(10);
     const [isInitialized, setIsInitialized] = useState(false);
     const { user } = useAuth();
+    const deviceIdRef = useRef<string>('init');
+
+    useEffect(() => {
+        deviceIdRef.current = getDeviceId();
+    }, []);
 
     const setFocusInterval = useCallback((interval: number) => {
         setFocusIntervalState(interval);
@@ -85,25 +107,31 @@ export const TimerProvider = ({ children }: { children: ReactNode }) => {
                 clearTimeoutRef.current = null;
             }
 
-            // Ignore incoming snapshots that arrive immediately after a local timer write
-            if (Date.now() - localWriteTimestampRef.current < 3000) {
+            // Ignore incoming snapshots that echo our own recent write from this tab/device
+            const rawData = docSnap.exists() ? docSnap.data() : null;
+            if (rawData?.updatedByDeviceId && rawData.updatedByDeviceId === deviceIdRef.current) {
+                return;
+            }
+            if (Date.now() - localWriteTimestampRef.current < 1500) {
                 return;
             }
 
-            if (!docSnap.exists()) {
-                // If Firestore has no session but we have one
+            if (!docSnap.exists() || rawData?.status === 'finished') {
+                // If Firestore session was cleared or finished on another device, clear local state
                 if (activeTimerRef.current && isInitialized) {
                     clearTimeoutRef.current = setTimeout(() => {
-                        if (Date.now() - localWriteTimestampRef.current >= 3000) {
+                        if (Date.now() - localWriteTimestampRef.current >= 1500) {
+                            lastSyncedFirestore.current = null;
                             setActiveTimer(null);
+                            setLastRemoteUpdateAt(Date.now());
                             localStorage.removeItem(STORAGE_KEY);
                         }
-                    }, 2000);
+                    }, 600);
                 }
                 return;
             }
 
-            const data = docSnap.data();
+            const data = rawData!;
             const sessionString = JSON.stringify(data);
 
             if (sessionString !== lastSyncedFirestore.current) {
@@ -111,32 +139,45 @@ export const TimerProvider = ({ children }: { children: ReactNode }) => {
 
                 // Client-side timers must calculate remaining time dynamically against the synchronized server timestamps
                 const now = Date.now();
-                const startedAt = data.startedAt?.toMillis() || now;
+                const startedAt = data.startedAt?.toMillis ? data.startedAt.toMillis() : (data.startedAt ? new Date(data.startedAt).getTime() : now);
                 const status = data.status || 'running';
                 const durationMillis = data.durationMillis || 25 * 60 * 1000;
                 const pausedAtMillis = data.pausedAtMillis || null;
                 const isPaused = status === 'paused';
 
-                let expectedEndTime = startedAt + durationMillis;
-                let timeLeftWhenPaused = undefined;
+                let expectedEndTime = typeof data.expectedEndTime === 'number'
+                    ? data.expectedEndTime
+                    : (startedAt + durationMillis);
+                let timeLeftWhenPaused: number | undefined = undefined;
 
-                if (isPaused && pausedAtMillis) {
-                    timeLeftWhenPaused = Math.max(0, (expectedEndTime - pausedAtMillis) / 1000);
-                    expectedEndTime = now + (timeLeftWhenPaused * 1000); // Shift expected end time if it resumes now
+                if (isPaused) {
+                    if (typeof data.timeLeftWhenPaused === 'number' && data.timeLeftWhenPaused >= 0) {
+                        timeLeftWhenPaused = data.timeLeftWhenPaused;
+                    } else if (pausedAtMillis) {
+                        timeLeftWhenPaused = Math.max(0, Math.round((expectedEndTime - pausedAtMillis) / 1000));
+                    } else {
+                        timeLeftWhenPaused = Math.max(0, Math.round((expectedEndTime - now) / 1000));
+                    }
+                    expectedEndTime = now + (timeLeftWhenPaused * 1000);
                 }
 
                 // Do not restore an already-expired remote session
                 if (!isPaused && expectedEndTime <= now) {
+                    if (activeTimerRef.current) {
+                        setActiveTimer(null);
+                        setLastRemoteUpdateAt(Date.now());
+                        localStorage.removeItem(STORAGE_KEY);
+                    }
                     return;
                 }
 
                 decryptText(data.currentTaskId, user.uid).then(decryptedName => {
-                    if (Date.now() - localWriteTimestampRef.current < 3000) return;
+                    if (Date.now() - localWriteTimestampRef.current < 1500) return;
 
                     const newTimer: ActiveTimer = {
                         taskName: decryptedName || 'Untitled Task',
                         expectedEndTime: expectedEndTime,
-                        initialDuration: Math.round(durationMillis / 60000),
+                        initialDuration: Math.max(0.5, durationMillis / 60000),
                         category: data.category,
                         color: data.color,
                         isPaused: isPaused,
@@ -146,6 +187,7 @@ export const TimerProvider = ({ children }: { children: ReactNode }) => {
                     };
 
                     setActiveTimer(newTimer);
+                    setLastRemoteUpdateAt(Date.now());
                     localStorage.setItem(STORAGE_KEY, JSON.stringify(newTimer));
                 }).catch(() => {});
             }
@@ -175,6 +217,9 @@ export const TimerProvider = ({ children }: { children: ReactNode }) => {
             expectedEndTime: timer.expectedEndTime,
             notified: false,
             pausedAtMillis: timer.isPaused ? now : null,
+            timeLeftWhenPaused: timer.isPaused ? (timer.timeLeftWhenPaused ?? 0) : null,
+            updatedByDeviceId: deviceIdRef.current,
+            updatedAtMillis: now,
             category: timer.category || null,
             color: timer.color || null,
             coOpSessionId: timer.coOpSessionId || null,
@@ -205,6 +250,7 @@ export const TimerProvider = ({ children }: { children: ReactNode }) => {
                 }).catch(() => {});
             }
         } else {
+            lastSyncedFirestore.current = null;
             localStorage.removeItem(STORAGE_KEY);
             if (user) {
                 deleteDoc(doc(db, 'active_sessions', user.uid)).catch(console.error);
@@ -271,7 +317,7 @@ export const TimerProvider = ({ children }: { children: ReactNode }) => {
     }, [user]);
 
     return (
-        <TimerContext.Provider value={{ activeTimer, isInitialized, focusInterval, setFocusInterval, startTimer, clearTimer, updateTimer }}>
+        <TimerContext.Provider value={{ activeTimer, isInitialized, lastRemoteUpdateAt, focusInterval, setFocusInterval, startTimer, clearTimer, updateTimer }}>
             {children}
         </TimerContext.Provider>
     );

@@ -5,6 +5,7 @@ import { Button } from "@/components/ui/button";
 import { Download, Bell, X, MapPin } from "lucide-react";
 import { motion, AnimatePresence } from "framer-motion";
 import { useNotifications } from "@/hooks/useNotifications";
+import { subscribeForegroundMessages } from "@/lib/fcm";
 import { useAuth } from "@/hooks/useAuth";
 import { useToast } from "@/hooks/use-toast";
 import { useWeather } from "@/hooks/useWeather";
@@ -70,6 +71,33 @@ export default function ServiceWorkerRegistrar() {
       }
     }
   }, [user, forceSyncToken]);
+
+  // Listen for foreground FCM messages so active tabs always surface alerts
+  useEffect(() => {
+    if (!user || "isMockUser" in user) return;
+    const unsubscribe = subscribeForegroundMessages((payload) => {
+      const title = payload?.notification?.title || payload?.data?.title || "DeadlinesMet Alert";
+      const body = payload?.notification?.body || payload?.data?.body || "";
+      toast({
+        title,
+        description: body,
+      });
+      if (typeof window !== "undefined" && "Notification" in window && Notification.permission === "granted" && "serviceWorker" in navigator) {
+        navigator.serviceWorker.ready
+          .then((reg) => {
+            reg.showNotification(title, {
+              body,
+              icon: "/icon-192.png",
+              badge: "/badge-72.png",
+              tag: payload?.data?.tag || "foreground-fcm",
+              data: payload?.data || {},
+            });
+          })
+          .catch(() => {});
+      }
+    });
+    return () => unsubscribe();
+  }, [user, toast]);
 
   const dismissBanner = () => {
     setIsVisible(false);

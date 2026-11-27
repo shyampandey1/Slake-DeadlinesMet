@@ -193,3 +193,25 @@ export const onMessageListener = () =>
       }
     });
   });
+
+export const subscribeForegroundMessages = (callback: (payload: any) => void): (() => void) => {
+  let unsubscribe: (() => void) | null = null;
+  let cancelled = false;
+
+  isSupported()
+    .then((supported) => {
+      if (!supported || cancelled) return;
+      const messaging = getMessaging(app);
+      unsubscribe = onMessage(messaging, (payload) => {
+        callback(payload);
+      });
+    })
+    .catch(() => {});
+
+  return () => {
+    cancelled = true;
+    if (unsubscribe) {
+      unsubscribe();
+    }
+  };
+};

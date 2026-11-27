@@ -32,6 +32,16 @@ import { Menu, User, BookText, ClipboardList, Calendar, Settings, Sparkles, Info
 
 const changelog = [
   {
+      version: "v3.1",
+      date: "Nov 27",
+      features: [
+        { name: "Live Cross-Device Timer & Lock-Screen Persistence", description: "Timers stay live-synced across PC and phone via Firestore active_sessions, resume seamlessly after phone lock/unlock, and pressing Back after Next Task never jumps back to a completed task.", icon: "zap" },
+        { name: "Reformers Membership Protection", description: "Fixed an issue where approved Reformers users could be reverted to pending status; memberships and social sync settings are now preserved reliably.", icon: "users-2" },
+        { name: "Reliable Push & Admin Redemption Alerts", description: "Hardened scheduled FCM push delivery against cron delays, added foreground alert handling, and ensured every reward redemption request notifies admins immediately.", icon: "wand-sparkles" },
+        { name: "Unified Theme Across Home, Routine & Reformers", description: "Synchronized Routine and Reformers pages with the Home screen's primary amber/gold palette and semantic surfaces.", icon: "palette" },
+      ]
+  },
+  {
       version: "v3.0",
       date: "Nov 26",
       features: [

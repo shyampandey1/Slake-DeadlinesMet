@@ -514,14 +514,14 @@ export default function TaskForm() {
     <>
       <div className="space-y-4 sm:space-y-6">
         {incomingSession && (
-          <div className="bg-[#10b981] text-black p-4 rounded-2xl shadow-xl flex flex-col gap-3 animate-in slide-in-from-top-4 duration-500 border-2 border-white/20">
+          <div className="bg-primary text-primary-foreground p-4 rounded-2xl shadow-xl flex flex-col gap-3 animate-in slide-in-from-top-4 duration-500 border-2 border-white/20">
             <div className="flex items-center gap-3">
               <Users className="w-5 h-5" />
               <div className="flex-1">
                 <p className="text-[10px] font-black uppercase tracking-widest opacity-70 leading-none mb-1">Incoming Co-op Task</p>
                 <p className="text-sm font-black leading-tight">{incomingSession.taskName}</p>
               </div>
-              <Badge variant="outline" className="border-black/20 text-black font-bold">
+              <Badge variant="outline" className="border-black/20 text-primary-foreground font-bold">
                 {incomingSession.status === "running" ? "LIVE" : "READY"}
               </Badge>
             </div>
@@ -534,7 +534,7 @@ export default function TaskForm() {
                     joinSessionId: incomingSession.id
                   });
                 }}
-                className="flex-1 bg-black text-[#10b981] hover:bg-black/80 font-black h-10"
+                className="flex-1 bg-background text-primary hover:bg-background/90 font-black h-10"
               >
                 JOIN & START TOGETHER
               </Button>
