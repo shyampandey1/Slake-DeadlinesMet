@@ -281,7 +281,7 @@ export function RedemptionModal({
           payoutMethod: "AMAZON_GIFT_CARD",
           payoutDetails: {
             email: amazonEmail.trim(),
-            phone: amazonPhone.trim() || undefined,
+            ...(amazonPhone.trim() ? { phone: amazonPhone.trim() } : {}),
           },
           formattedPayout: `Amazon Voucher -> Email: ${amazonEmail.trim()}${amazonPhone.trim() ? ` (SMS: ${amazonPhone.trim()})` : ""}`,
           upiId: amazonEmail.trim(),
@@ -385,7 +385,9 @@ export function RedemptionModal({
             <div className="p-3.5 rounded-xl bg-red-950/40 border border-red-800/60 text-red-300 text-xs flex items-start gap-2.5 animate-in fade-in">
               <AlertCircle className="w-4 h-4 text-red-400 shrink-0 mt-0.5" />
               <div>
-                <p className="font-bold">Trust Audit Flagged</p>
+                <p className="font-bold">
+                  {auditError.startsWith("Payout Request Blocked:") ? "Trust Audit Flagged" : "Redemption Error"}
+                </p>
                 <p className="mt-0.5 opacity-90">{auditError}</p>
               </div>
             </div>
