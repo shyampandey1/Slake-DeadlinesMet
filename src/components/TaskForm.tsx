@@ -4,7 +4,7 @@ import { zodResolver } from "@hookform/resolvers/zod";
 import { useForm } from "react-hook-form";
 import { z } from "zod";
 import { useRouter } from "next/navigation";
-import { Play, Users, Plus, Clock, FolderSearch, Search, Sparkles, CheckCircle2, BookMarked, Coins, ChevronDown, ChevronUp, BrainCircuit, X } from 'lucide-react';
+import { Play, Users, Plus, Clock, FolderSearch, BrainCircuit } from 'lucide-react';
 import React, { useState, useRef, useEffect, useCallback, useMemo } from "react";
 import type { UseEmblaCarouselType } from 'embla-carousel-react';
 type CarouselApi = any; 
@@ -29,17 +29,9 @@ import AddTaskDialog from "./AddTaskDialog";
 import type { UserPresetTask, Preset } from "@/types";
 import { cn } from "@/lib/utils";
 import { categoryConfig } from "@/lib/routines";
-import { getLocalDateString, getCachedDailyCoins, setCachedDailyCoins } from "@/lib/dailyCoins";
+import { getLocalDateString } from "@/lib/dailyCoins";
 import { getTaskIcon } from "@/lib/iconMap";
-import {
-  DAILY_LIFE_TASKS,
-  DAILY_LIFE_TASK_DOMAIN_GROUPS,
-  DailyLifeDomainGroup,
-  DailyLifeTaskSpec,
-  searchDailyLifeCatalog,
-  findCatalogTaskByTitleOrUtterance,
-} from "@/config/dailyLifeCatalog";
-import { useToast } from "@/hooks/use-toast";
+import { findCatalogTaskByTitleOrUtterance } from "@/config/dailyLifeCatalog";
 import { Carousel, CarouselContent, CarouselItem, CarouselNext, CarouselPrevious } from "./ui/carousel";
 import { Slider } from "./ui/slider";
 import { Badge } from "./ui/badge";
@@ -96,17 +88,12 @@ function formatDuration(minutes: number): string {
 
 export default function TaskForm() {
   const router = useRouter();
-  const { tasks: loggedTasks, addTask } = useTasks();
+  const { tasks: loggedTasks } = useTasks();
   const { presetTasks, loading, addPresetTask, updatePresetTask, deletePresetTask, categoryTimeRanges, activeCategory, isDefaultTask } = useRoutineStore();
   const { events } = useCalendarEvents();
   const { profile } = useProfile();
-  const { toast } = useToast();
   const [isDialogOpen, setIsDialogOpen] = useState(false);
   const [taskToEdit, setTaskToEdit] = useState<(UserPresetTask & { category: string }) | undefined>(undefined);
-  const [libraryOpen, setLibraryOpen] = useState(false);
-  const [libraryQuery, setLibraryQuery] = useState("");
-  const [libraryDomain, setLibraryDomain] = useState<DailyLifeDomainGroup | "ALL">("ALL");
-  const libraryRef = useRef<HTMLDivElement>(null);
   const customTaskFormRef = useRef<HTMLDivElement>(null);
   const [carouselApi, setCarouselApi] = useState<CarouselApi | undefined>()
   const [selectedIndex, setSelectedIndex] = useState(0)
@@ -451,73 +438,6 @@ export default function TaskForm() {
     }
   }
 
-  const watchedCustomTaskName = form.watch("taskName");
-
-  const filteredLibraryTasks = useMemo(() => {
-    return searchDailyLifeCatalog(libraryQuery, {
-      domainGroup: libraryDomain,
-      tasksOnly: true,
-    });
-  }, [libraryQuery, libraryDomain]);
-
-  const customTaskSuggestions = useMemo(() => {
-    const q = (watchedCustomTaskName || "").trim();
-    if (q.length < 2) return [];
-    return searchDailyLifeCatalog(q, { tasksOnly: true, limit: 5 });
-  }, [watchedCustomTaskName]);
-
-  const handleStartCatalogTask = async (spec: DailyLifeTaskSpec) => {
-    const mins = Math.max(1, spec.durationMinutes || 5);
-    const coOpSessionId = await createCoOpSessionIfPaired(spec.taskTitle, mins);
-    triggerTaskStart({
-      task: spec.taskTitle,
-      duration: mins.toString(),
-      category: spec.category,
-      coOpSessionId,
-    });
-  };
-
-  const handleQuickLogCatalogTask = async (spec: DailyLifeTaskSpec) => {
-    const earnedCoins = spec.coinsAwarded || 15;
-    if (!user?.uid) {
-      toast({
-        title: "Sign in to Log Habit",
-        description: `Sign in to save "${spec.taskTitle}" and earn +${earnedCoins} Slake Coins.`,
-      });
-      return;
-    }
-
-    await addTask({
-      name: spec.taskTitle,
-      duration: spec.durationMinutes || 0,
-      initialDuration: spec.durationMinutes || 0,
-      completed: true,
-      category: spec.category,
-      earnedCoins,
-      isVerifiedForCoins: true,
-    });
-
-    try {
-      const todayStr = getLocalDateString();
-      const { amount } = getCachedDailyCoins();
-      setCachedDailyCoins(amount + earnedCoins, todayStr);
-    } catch {}
-
-    toast({
-      title: "Habit Conquered! ✨",
-      description: `+${earnedCoins} Slake Coins earned for ${spec.taskTitle}!`,
-    });
-  };
-
-  const handlePrefillCatalogTask = (spec: DailyLifeTaskSpec) => {
-    form.setValue("taskName", spec.taskTitle);
-    form.setValue("duration", Math.max(1, spec.durationMinutes || 5));
-    form.setValue("category", spec.category);
-    if (customTaskFormRef.current) {
-      customTaskFormRef.current.scrollIntoView({ behavior: "smooth" });
-    }
-  };
-
   const hasTasks = useMemo(() =>
     Object.keys(mergedTasks).length > 0 && Object.values(mergedTasks).some(cat => cat.tasks.length > 0),
     [mergedTasks]
@@ -576,31 +496,12 @@ export default function TaskForm() {
             </div>
           </div>
         )}
-        <div className="px-2 flex justify-between items-center gap-2">
-          <div className="min-w-0">
+        <div className="px-2 flex justify-between items-center">
+          <div>
             <h2 className="font-headline text-2xl sm:text-3xl text-white drop-shadow-md">Quick Start Tasks</h2>
-            <p className="text-white/70 text-sm sm:text-base font-medium">Select a preset task, browse 140 daily tasks, or add your own.</p>
+            <p className="text-white/70 text-sm sm:text-base font-medium">Select a preset task or add your own.</p>
           </div>
-          <div className="flex items-center gap-2 shrink-0">
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              onClick={() => {
-                setLibraryOpen((prev) => !prev);
-                setTimeout(() => {
-                  libraryRef.current?.scrollIntoView({ behavior: "smooth", block: "nearest" });
-                }, 80);
-              }}
-              className="h-10 px-3 rounded-full bg-primary/15 hover:bg-primary/25 text-primary border-primary/30 backdrop-blur-md text-xs font-bold gap-1.5"
-              title="Browse 140 Daily Life Tasks"
-            >
-              <BookMarked className="w-4 h-4" />
-              <span className="hidden sm:inline">Library ({DAILY_LIFE_TASKS.length})</span>
-              <span className="sm:hidden">{DAILY_LIFE_TASKS.length}</span>
-            </Button>
-            <VoiceInput />
-          </div>
+          <VoiceInput />
         </div>
 
         {loading ? renderSkeleton() : hasTasks ? (
@@ -752,179 +653,6 @@ export default function TaskForm() {
         <Separator />
         <div className="my-2" />
 
-        {/* Searchable Daily Life Task Library (DL-001 through DL-140) */}
-        <div ref={libraryRef} className="scroll-mt-24">
-          <Card className="rounded-2xl border-border/70 overflow-hidden">
-            <button
-              type="button"
-              onClick={() => setLibraryOpen((v) => !v)}
-              className="w-full px-4 py-3.5 flex items-center justify-between gap-3 text-left hover:bg-muted/40 transition-colors"
-            >
-              <div className="flex items-center gap-2.5 min-w-0">
-                <div className="h-9 w-9 rounded-xl bg-primary/15 border border-primary/25 flex items-center justify-center shrink-0">
-                  <BookMarked className="w-4 h-4 text-primary" />
-                </div>
-                <div className="min-w-0">
-                  <div className="flex items-center gap-2">
-                    <span className="font-headline text-base sm:text-lg font-bold truncate">
-                      Daily Life Task Library
-                    </span>
-                    <Badge variant="secondary" className="text-[10px] font-mono shrink-0">
-                      {DAILY_LIFE_TASKS.length} Tasks
-                    </Badge>
-                  </div>
-                  <p className="text-xs text-muted-foreground truncate">
-                    14 domain groups • Instant start timers &amp; 1-tap quick habit logs
-                  </p>
-                </div>
-              </div>
-              {libraryOpen ? (
-                <ChevronUp className="w-4 h-4 text-muted-foreground shrink-0" />
-              ) : (
-                <ChevronDown className="w-4 h-4 text-muted-foreground shrink-0" />
-              )}
-            </button>
-
-            {libraryOpen && (
-              <CardContent className="pt-0 pb-4 px-4 space-y-3 border-t border-border/50">
-                <div className="flex items-center gap-2 pt-3">
-                  <div className="relative flex-1">
-                    <Search className="w-4 h-4 text-muted-foreground absolute left-3 top-1/2 -translate-y-1/2" />
-                    <Input
-                      value={libraryQuery}
-                      onChange={(e) => setLibraryQuery(e.target.value)}
-                      placeholder="Search tasks or phrases (e.g. chai, wash dishes, leetcode, yoga, vitamins)..."
-                      className="pl-9 h-9 rounded-xl text-xs sm:text-sm"
-                    />
-                  </div>
-                  {libraryQuery && (
-                    <Button
-                      type="button"
-                      variant="ghost"
-                      size="icon"
-                      onClick={() => setLibraryQuery("")}
-                      className="h-9 w-9 rounded-xl shrink-0"
-                      title="Clear search"
-                    >
-                      <X className="w-4 h-4" />
-                    </Button>
-                  )}
-                </div>
-
-                <div className="flex items-center gap-1.5 overflow-x-auto pb-1 scrollbar-hide">
-                  <button
-                    type="button"
-                    onClick={() => setLibraryDomain("ALL")}
-                    className={cn(
-                      "px-2.5 py-1 rounded-full text-[11px] font-medium whitespace-nowrap border transition-colors",
-                      libraryDomain === "ALL"
-                        ? "bg-primary text-primary-foreground border-primary font-bold"
-                        : "bg-card text-muted-foreground border-border hover:border-primary/40"
-                    )}
-                  >
-                    All ({DAILY_LIFE_TASKS.length})
-                  </button>
-                  {DAILY_LIFE_TASK_DOMAIN_GROUPS.map((group) => (
-                    <button
-                      key={group}
-                      type="button"
-                      onClick={() => setLibraryDomain(group)}
-                      className={cn(
-                        "px-2.5 py-1 rounded-full text-[11px] font-medium whitespace-nowrap border transition-colors",
-                        libraryDomain === group
-                          ? "bg-primary text-primary-foreground border-primary font-bold"
-                          : "bg-card text-muted-foreground border-border hover:border-primary/40"
-                      )}
-                    >
-                      {group}
-                    </button>
-                  ))}
-                </div>
-
-                <ScrollArea className="h-[290px] w-full pr-1">
-                  <div className="space-y-2 pr-2.5">
-                    {filteredLibraryTasks.length === 0 ? (
-                      <p className="text-xs text-muted-foreground text-center py-8">
-                        No matching tasks for "{libraryQuery}". You can start it below as a custom task.
-                      </p>
-                    ) : (
-                      filteredLibraryTasks.map((spec) => {
-                        const SpecIcon = getTaskIcon(spec.icon, Sparkles);
-                        const isQuickLog = spec.intent === "TASK_LOG_QUICK";
-                        return (
-                          <div
-                            key={spec.taskId}
-                            className="w-full min-w-0 flex items-center gap-2"
-                          >
-                            <Button
-                              type="button"
-                              variant="outline"
-                              onClick={() => handlePrefillCatalogTask(spec)}
-                              title={`Prefill ${spec.taskTitle} (${spec.utterances.join(", ")})`}
-                              className="min-w-0 flex-1 justify-between items-center gap-2.5 min-h-[46px] h-auto py-2 px-3 rounded-2xl border-border/70 hover:border-primary/50 bg-card/60 text-left"
-                            >
-                              <div className="flex items-center gap-2.5 min-w-0 flex-1">
-                                <SpecIcon className="w-4 h-4 shrink-0 text-primary" />
-                                <div className="min-w-0 flex-1">
-                                  <div className="flex items-center gap-1.5 min-w-0">
-                                    <span className="text-[10px] font-mono text-muted-foreground shrink-0">
-                                      {spec.taskId}
-                                    </span>
-                                    <span className="text-xs sm:text-sm font-medium text-foreground truncate">
-                                      {spec.taskTitle}
-                                    </span>
-                                  </div>
-                                  <p className="text-[10px] text-muted-foreground truncate">
-                                    {spec.domainGroup} • {spec.category}
-                                  </p>
-                                </div>
-                              </div>
-                              <div className="flex items-center gap-1.5 shrink-0 ml-2">
-                                <span className="text-[10px] font-mono text-amber-500 flex items-center gap-0.5">
-                                  <Coins className="w-3 h-3" />+{spec.coinsAwarded}
-                                </span>
-                                <span className="text-xs font-semibold text-muted-foreground whitespace-nowrap">
-                                  {isQuickLog ? "Quick" : formatDuration(spec.durationMinutes)}
-                                </span>
-                              </div>
-                            </Button>
-
-                            {isQuickLog ? (
-                              <Button
-                                type="button"
-                                size="icon"
-                                variant="secondary"
-                                title={`Quick Log ${spec.taskTitle} (+${spec.coinsAwarded} SC)`}
-                                aria-label={`Quick Log ${spec.taskTitle}`}
-                                onClick={() => handleQuickLogCatalogTask(spec)}
-                                className="shrink-0 h-10 w-10 sm:h-11 sm:w-11 min-w-[40px] sm:min-w-[44px] rounded-2xl bg-emerald-500/15 hover:bg-emerald-500 text-emerald-400 hover:text-white border border-emerald-500/30 transition-all duration-200 active:scale-95 shadow-sm flex items-center justify-center"
-                              >
-                                <CheckCircle2 className="w-4 h-4" />
-                              </Button>
-                            ) : (
-                              <Button
-                                type="button"
-                                size="icon"
-                                variant="secondary"
-                                title={`Start ${spec.taskTitle}`}
-                                aria-label={`Start ${spec.taskTitle}`}
-                                onClick={() => handleStartCatalogTask(spec)}
-                                className="shrink-0 h-10 w-10 sm:h-11 sm:w-11 min-w-[40px] sm:min-w-[44px] rounded-2xl bg-primary/10 hover:bg-primary text-primary hover:text-primary-foreground border border-primary/20 transition-all duration-200 active:scale-95 shadow-sm flex items-center justify-center"
-                              >
-                                <Play className="w-4 h-4 fill-current ml-0.5" />
-                              </Button>
-                            )}
-                          </div>
-                        );
-                      })
-                    )}
-                  </div>
-                </ScrollArea>
-              </CardContent>
-            )}
-          </Card>
-        </div>
-
         <div ref={customTaskFormRef} className="mt-4">
           <h3 className="font-headline text-2xl mb-2">Or Create a Custom Task</h3>
           <p className="text-muted-foreground mb-4">Set a name and duration for a one-off task.</p>
@@ -939,26 +667,8 @@ export default function TaskForm() {
                       <FormItem>
                         <FormLabel>Task Name</FormLabel>
                         <FormControl>
-                          <Input placeholder="e.g., Design the main page, Make Chai, Deep Work..." className="rounded-xl" {...field} />
+                          <Input placeholder="e.g., Design the main page" className="rounded-xl" {...field} />
                         </FormControl>
-                        {customTaskSuggestions.length > 0 && (
-                          <div className="pt-1.5 flex flex-wrap gap-1.5">
-                            {customTaskSuggestions.map((spec) => (
-                              <button
-                                key={spec.taskId}
-                                type="button"
-                                onClick={() => handlePrefillCatalogTask(spec)}
-                                className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] bg-primary/10 hover:bg-primary/20 text-primary border border-primary/25 transition-colors"
-                              >
-                                <Sparkles className="w-3 h-3 shrink-0" />
-                                <span className="font-medium">{spec.taskTitle}</span>
-                                <span className="text-[10px] opacity-80">
-                                  ({spec.intent === "TASK_LOG_QUICK" ? "Quick" : `${spec.durationMinutes}m`})
-                                </span>
-                              </button>
-                            ))}
-                          </div>
-                        )}
                         <FormMessage />
                       </FormItem>
                     )}
