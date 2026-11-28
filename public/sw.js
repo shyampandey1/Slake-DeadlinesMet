@@ -1,4 +1,4 @@
-const CACHE_NAME = 'slake-offline-cache-v5.0';
+const CACHE_NAME = 'slake-offline-cache-v5.1';
 const scheduledTimers = new Map();
 
 const APP_SHELL_URLS = [

@@ -38,8 +38,22 @@ export default function ServiceWorkerRegistrar() {
 
     // 1. Register Unified Service Worker & warm-cache app routes + loaded static chunks on first visit
     if ("serviceWorker" in navigator) {
+      const hadController = Boolean(navigator.serviceWorker.controller);
+      let reloadingForSw = false;
+      const onControllerChange = () => {
+        if (!hadController || reloadingForSw) return;
+        if (typeof navigator !== "undefined" && !navigator.onLine) return;
+        try {
+          if (sessionStorage.getItem("slake_sw_reloaded") === "1") return;
+          sessionStorage.setItem("slake_sw_reloaded", "1");
+        } catch {}
+        reloadingForSw = true;
+        window.location.reload();
+      };
+      navigator.serviceWorker.addEventListener("controllerchange", onControllerChange);
+
       navigator.serviceWorker
-        .register("/sw.js")
+        .register("/sw.js", { updateViaCache: "none" })
         .then((reg) => {
           reg.update().catch(() => {});
           return navigator.serviceWorker.ready;
