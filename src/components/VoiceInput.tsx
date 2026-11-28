@@ -52,7 +52,7 @@ export default function VoiceInput({ className }: { className?: string }) {
           {isModelWarming && (
             <span
               className="absolute -top-1 -right-1 flex h-2.5 w-2.5"
-              title="EmbeddingGemma loading in background..."
+              title="Agent DM getting ready..."
             >
               <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-primary opacity-75" />
               <span className="relative inline-flex rounded-full h-2.5 w-2.5 bg-primary" />

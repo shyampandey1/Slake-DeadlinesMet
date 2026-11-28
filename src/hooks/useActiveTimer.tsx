@@ -17,6 +17,8 @@ interface ActiveTimer {
     timeLeftWhenPaused?: number;
     coOpSessionId?: string;
     taskId?: string;
+    updatedAtMillis?: number;
+    offlineDirty?: boolean;
 }
 
 interface TimerContextType {
@@ -118,11 +120,14 @@ export const TimerProvider = ({ children }: { children: ReactNode }) => {
             }
 
             if (!docSnap.exists() || rawData?.status === 'finished') {
-                // Only treat this as a remote stop if a live server session was previously confirmed
+                // Only treat this as a remote stop if a live server session was previously confirmed and local timer is not newer offline state
                 if (activeTimerRef.current && isInitialized) {
+                    if (activeTimerRef.current.offlineDirty) {
+                        return;
+                    }
                     const wasConfirmedOnServer = hasConfirmedServerSessionRef.current;
                     clearTimeoutRef.current = setTimeout(() => {
-                        if (Date.now() - localWriteTimestampRef.current >= 2500) {
+                        if (Date.now() - localWriteTimestampRef.current >= 2500 && !activeTimerRef.current?.offlineDirty) {
                             lastSyncedFirestore.current = null;
                             hasConfirmedServerSessionRef.current = false;
                             setActiveTimer(null);
@@ -139,6 +144,11 @@ export const TimerProvider = ({ children }: { children: ReactNode }) => {
             }
 
             const data = rawData!;
+            const localUpdatedAt = activeTimerRef.current?.updatedAtMillis || 0;
+            const remoteUpdatedAt = typeof data.updatedAtMillis === 'number' ? data.updatedAtMillis : 0;
+            if (activeTimerRef.current?.offlineDirty && localUpdatedAt > remoteUpdatedAt) {
+                return;
+            }
             const sessionString = JSON.stringify(data);
 
             if (sessionString !== lastSyncedFirestore.current) {
@@ -241,20 +251,25 @@ export const TimerProvider = ({ children }: { children: ReactNode }) => {
             clearTimeout(clearTimeoutRef.current);
             clearTimeoutRef.current = null;
         }
-        setActiveTimer(timer);
-        if (timer) {
-            hasConfirmedServerSessionRef.current = true;
+        const isOnlineNow = typeof navigator === 'undefined' || navigator.onLine;
+        const enrichedTimer = timer
+            ? { ...timer, updatedAtMillis: Date.now(), offlineDirty: !isOnlineNow }
+            : null;
+        activeTimerRef.current = enrichedTimer;
+        setActiveTimer(enrichedTimer);
+        if (enrichedTimer) {
+            hasConfirmedServerSessionRef.current = isOnlineNow;
             try {
-                localStorage.setItem(STORAGE_KEY, JSON.stringify(timer));
+                localStorage.setItem(STORAGE_KEY, JSON.stringify(enrichedTimer));
             } catch (e) {
                 console.warn("Failed to save timer to localStorage", e);
             }
 
-            // Sync to Firestore immediately
-            if (user) {
+            // Sync to Firestore immediately when online
+            if (user && isOnlineNow) {
                 const now = Date.now();
-                encryptText(timer.taskName, user.uid).then(encryptedName => {
-                    const payload = buildActiveSessionPayload(encryptedName, timer, now);
+                encryptText(enrichedTimer.taskName, user.uid).then(encryptedName => {
+                    const payload = buildActiveSessionPayload(encryptedName, enrichedTimer, now);
                     setDoc(doc(db, 'active_sessions', user.uid), payload).catch(console.error);
                 }).catch(() => {});
             }
@@ -298,9 +313,15 @@ export const TimerProvider = ({ children }: { children: ReactNode }) => {
         if (!prev) return;
 
         localWriteTimestampRef.current = Date.now();
-        hasConfirmedServerSessionRef.current = true;
+        const isOnlineNow = typeof navigator === 'undefined' || navigator.onLine;
+        hasConfirmedServerSessionRef.current = isOnlineNow;
 
-        const updated: ActiveTimer = { ...prev, ...updates };
+        const updated: ActiveTimer = {
+            ...prev,
+            ...updates,
+            updatedAtMillis: Date.now(),
+            offlineDirty: !isOnlineNow,
+        };
         if (updates.isPaused === true && !prev.isPaused) {
             updated.timeLeftWhenPaused = remainingSeconds;
         } else if (updates.isPaused === false && prev.isPaused) {
@@ -318,13 +339,38 @@ export const TimerProvider = ({ children }: { children: ReactNode }) => {
         }
 
         // Sync to Firestore immediately outside React state updater
-        if (user) {
+        if (user && isOnlineNow) {
             const now = Date.now();
             encryptText(updated.taskName, user.uid).then(encryptedName => {
                 const payload = buildActiveSessionPayload(encryptedName, updated, now);
                 setDoc(doc(db, 'active_sessions', user.uid), payload).catch(console.error);
             }).catch(() => {});
         }
+    }, [user]);
+
+    // Sync offline-modified timer state back to Firestore when internet returns
+    useEffect(() => {
+        const syncActiveTimerOnReconnect = () => {
+            const cur = activeTimerRef.current;
+            if (!user || !cur || !cur.offlineDirty) return;
+            if (typeof navigator !== 'undefined' && !navigator.onLine) return;
+
+            const now = Date.now();
+            const cleaned: ActiveTimer = { ...cur, offlineDirty: false };
+            activeTimerRef.current = cleaned;
+            setActiveTimer(cleaned);
+            try {
+                localStorage.setItem(STORAGE_KEY, JSON.stringify(cleaned));
+            } catch {}
+
+            encryptText(cleaned.taskName, user.uid).then(encryptedName => {
+                const payload = buildActiveSessionPayload(encryptedName, cleaned, now);
+                setDoc(doc(db, 'active_sessions', user.uid), payload).catch(console.error);
+            }).catch(() => {});
+        };
+
+        window.addEventListener('app-online-sync', syncActiveTimerOnReconnect);
+        return () => window.removeEventListener('app-online-sync', syncActiveTimerOnReconnect);
     }, [user]);
 
     return (

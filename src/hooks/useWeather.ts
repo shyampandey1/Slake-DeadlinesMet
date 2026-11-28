@@ -5,6 +5,7 @@ import { useState, useEffect, useCallback } from 'react';
 
 const WEATHER_LOCATION_KEY = 'weather_location';
 const WEATHER_UNIT_KEY = 'weather_unit';
+const WEATHER_DATA_CACHE_KEY = 'weather_cached_data_v1';
 const API_KEY = process.env.NEXT_PUBLIC_OPENWEATHERMAP_API_KEY;
 
 type Unit = 'C' | 'F';
@@ -15,9 +16,18 @@ export function useWeather() {
   const [weatherData, setWeatherData] = useState<{ temp: number; code: number; name?: string } | null>(null);
   const [loading, setLoading] = useState(true);
 
-  // Load from localStorage on initial render
+  // Load from localStorage on initial render (including cached weather for offline availability)
   useEffect(() => {
     try {
+        const cachedWeather = localStorage.getItem(WEATHER_DATA_CACHE_KEY);
+        if (cachedWeather) {
+          const parsed = JSON.parse(cachedWeather);
+          if (parsed && typeof parsed.temp === 'number' && typeof parsed.code === 'number') {
+            setWeatherData({ temp: parsed.temp, code: parsed.code, name: parsed.name });
+            setLoading(false);
+          }
+        }
+
         const storedLocation = localStorage.getItem(WEATHER_LOCATION_KEY);
         if (storedLocation) setLocationState(storedLocation);
         else setLocationState('Auto'); // Marker for first-time auto-detection
@@ -49,8 +59,7 @@ export function useWeather() {
   }, []);
 
   const fetchWeather = useCallback(async (lat: number, lon: number, cityName?: string) => {
-    if (!API_KEY) {
-        console.error("OpenWeatherMap API key is missing.");
+    if (!API_KEY || (typeof navigator !== 'undefined' && !navigator.onLine)) {
         setLoading(false);
         return;
     }
@@ -62,15 +71,15 @@ export function useWeather() {
       const data = await response.json();
       
       if (response.ok) {
-        setWeatherData({
+        const nextWeather = {
           temp: Math.round(data.main.temp),
           code: data.weather[0].id,
           name: cityName || data.name
-        });
-        if (!cityName && data.name) {
-            // If we didn't have a name and the weather API gave us one, use it
-            // but don't overwrite if we're in "Auto" mode to avoid loops
-        }
+        };
+        setWeatherData(nextWeather);
+        try {
+          localStorage.setItem(WEATHER_DATA_CACHE_KEY, JSON.stringify({ ...nextWeather, updatedAt: Date.now() }));
+        } catch {}
       } else {
         console.error("Failed to fetch weather data:", data.message);
       }
@@ -82,8 +91,8 @@ export function useWeather() {
   }, [unit]);
 
   const fetchCoordinates = useCallback(async (loc: string) => {
-    if (!API_KEY || !loc || loc === 'Auto') {
-        if (!loc || loc === 'Auto') setLoading(false);
+    if (!API_KEY || !loc || loc === 'Auto' || (typeof navigator !== 'undefined' && !navigator.onLine)) {
+        setLoading(false);
         return;
     }
     setLoading(true);
@@ -148,13 +157,18 @@ export function useWeather() {
   }, [fetchWeatherByCoords, fetchCoordinates, location, setLocation]);
 
   useEffect(() => {
-    if (location === 'Auto') {
+    const refreshIfOnline = () => {
+      if (typeof navigator !== 'undefined' && !navigator.onLine) return;
+      if (location === 'Auto' || location === 'Current Location') {
         fetchWeatherForCurrentUserLocation();
-    } else if (location && location !== 'Current Location') {
-      fetchCoordinates(location);
-    } else if (location === 'Current Location') {
-      fetchWeatherForCurrentUserLocation();
-    }
+      } else if (location) {
+        fetchCoordinates(location);
+      }
+    };
+
+    refreshIfOnline();
+    window.addEventListener('app-online-sync', refreshIfOnline);
+    return () => window.removeEventListener('app-online-sync', refreshIfOnline);
   }, [location, unit, fetchCoordinates, fetchWeatherForCurrentUserLocation]);
 
   return { location, setLocation, unit, setUnit, weatherData, loading, fetchWeatherForCurrentUserLocation };

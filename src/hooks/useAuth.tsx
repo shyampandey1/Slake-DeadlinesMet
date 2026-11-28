@@ -15,6 +15,45 @@ import { MockUser } from "@/types";
 import { mockLogin } from "@/lib/mockAuth";
 
 const SYNC_ENABLED_KEY = 'firebaseSyncEnabled';
+const CACHED_AUTH_SESSION_KEY = 'slake_cached_auth_session_v1';
+
+function readCachedAuthSession(): MockUser | null {
+  if (typeof window === 'undefined') return null;
+  try {
+    const raw = localStorage.getItem(CACHED_AUTH_SESSION_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw);
+    if (parsed && parsed.uid) {
+      return {
+        uid: parsed.uid,
+        email: parsed.email || null,
+        displayName: parsed.displayName || 'Reformer',
+        photoURL: parsed.photoURL || null,
+        isMockUser: true,
+      } as MockUser;
+    }
+  } catch {}
+  return null;
+}
+
+function writeCachedAuthSession(user: User | MockUser | null) {
+  if (typeof window === 'undefined') return;
+  try {
+    if (!user) {
+      localStorage.removeItem(CACHED_AUTH_SESSION_KEY);
+    } else {
+      localStorage.setItem(
+        CACHED_AUTH_SESSION_KEY,
+        JSON.stringify({
+          uid: user.uid,
+          email: user.email || null,
+          displayName: user.displayName || null,
+          photoURL: 'photoURL' in user ? user.photoURL || null : null,
+        })
+      );
+    }
+  } catch {}
+}
 
 interface AuthContextType {
   user: User | MockUser | null;
@@ -113,7 +152,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       if (user && 'isMockUser' in user) {
         setUser(null);
         setIsOffline(false);
+        writeCachedAuthSession(null);
       } else {
+        writeCachedAuthSession(null);
         await auth.signOut();
       }
     } catch (error) {
@@ -130,19 +171,35 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       unsubscribe = onAuthStateChanged(auth, (firebaseUser) => {
         if (firebaseUser) {
           setUser(firebaseUser);
-          setIsOffline(false);
+          writeCachedAuthSession(firebaseUser);
+          setIsOffline(typeof navigator !== 'undefined' ? !navigator.onLine : false);
+        } else if (typeof navigator !== 'undefined' && !navigator.onLine) {
+          const cached = readCachedAuthSession();
+          if (cached) {
+            setUser(cached);
+            setIsOffline(true);
+          } else {
+            setUser(null);
+          }
         } else {
           setUser(null);
         }
         setLoading(false);
       }, (error) => {
         console.error("Auth state error:", error);
+        const cached = readCachedAuthSession();
+        if (cached) {
+          setUser(cached);
+        }
         setIsOffline(true);
         setLoading(false);
       });
     } catch (error: any) {
       console.warn("Firebase auth initialization failed:", error.message);
-      if (error.code === 'auth/unauthorized-domain') {
+      const cached = readCachedAuthSession();
+      if (cached) {
+        setUser(cached);
+      } else if (error.code === 'auth/unauthorized-domain') {
         const mockUser = mockLogin("user@test.com", "password123");
         if (mockUser) {
           setMockUser(mockUser);
@@ -152,16 +209,29 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       setLoading(false);
     }
 
-    const handleOnline = () => {
+    const triggerReconnectSync = () => {
+      if (typeof navigator !== 'undefined' && !navigator.onLine) return;
       setIsOffline(false);
       window.dispatchEvent(new Event('app-online-sync'));
     };
+    const handleOnline = () => triggerReconnectSync();
     const handleOffline = () => setIsOffline(true);
+    const handleVisibility = () => {
+      if (document.visibilityState === 'visible' && navigator.onLine) {
+        triggerReconnectSync();
+      }
+    };
 
     window.addEventListener('online', handleOnline);
     window.addEventListener('offline', handleOffline);
+    document.addEventListener('visibilitychange', handleVisibility);
     if (typeof navigator !== 'undefined' && !navigator.onLine) {
-       setIsOffline(true);
+      setIsOffline(true);
+      const cached = readCachedAuthSession();
+      if (cached) {
+        setUser((prev) => prev || cached);
+        setLoading(false);
+      }
     }
 
     return () => {
@@ -170,6 +240,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       }
       window.removeEventListener('online', handleOnline);
       window.removeEventListener('offline', handleOffline);
+      document.removeEventListener('visibilitychange', handleVisibility);
     };
   }, [setMockUser]);
 

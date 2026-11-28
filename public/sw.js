@@ -1,8 +1,47 @@
-const CACHE_NAME = 'slake-offline-cache-v4.2';
+const CACHE_NAME = 'slake-offline-cache-v5.0';
 const scheduledTimers = new Map();
 
-self.addEventListener('install', () => {
+const APP_SHELL_URLS = [
+  '/',
+  '/timer',
+  '/routine',
+  '/calendar',
+  '/history',
+  '/logbook',
+  '/rewards',
+  '/reformers',
+  '/settings',
+  '/about',
+  '/manifest.webmanifest',
+  '/icon.svg',
+  '/icon-192.png',
+  '/icon-512.png',
+  '/badge-72.png',
+  '/gaze-worker.js',
+  '/wasm/dm_semantic_wasm.js',
+  '/wasm/dm_semantic_wasm_bg.wasm',
+];
+
+async function precacheUrls(urls) {
+  try {
+    const cache = await caches.open(CACHE_NAME);
+    await Promise.allSettled(
+      urls.map(async (u) => {
+        try {
+          const req = new Request(u, { credentials: 'same-origin' });
+          const res = await fetch(req);
+          if (res && res.ok) {
+            await cache.put(req, res.clone());
+          }
+        } catch {}
+      })
+    );
+  } catch {}
+}
+
+self.addEventListener('install', (event) => {
   self.skipWaiting();
+  event.waitUntil(precacheUrls(APP_SHELL_URLS));
 });
 
 self.addEventListener('activate', (event) => {
@@ -22,7 +61,7 @@ self.addEventListener('activate', (event) => {
   );
 });
 
-// Communication channel for local/in-session background timers & task schedules
+// Communication channel for local/in-session background timers, task schedules, and precaching
 self.addEventListener('message', (event) => {
   if (!event.data) return;
 
@@ -112,6 +151,11 @@ self.addEventListener('message', (event) => {
       scheduledTimers.delete(tag);
     }, delay);
     scheduledTimers.set(tag, timerId);
+  }
+
+  // 5. Client-triggered background asset/route warming
+  if (event.data.type === 'PRECACHE_URLS' && Array.isArray(event.data.urls)) {
+    event.waitUntil(precacheUrls(event.data.urls));
   }
 });
 
@@ -249,12 +293,16 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
-  // Next.js static assets and images should be Cache-First
+  // Static assets, Next.js chunks, WASM binaries, workers, and images: Cache-First
   if (
     url.pathname.startsWith('/_next/static/') ||
+    url.pathname.startsWith('/wasm/') ||
     url.pathname.startsWith('/images/') ||
+    url.pathname === '/gaze-worker.js' ||
+    url.pathname.endsWith('.wasm') ||
     url.pathname.endsWith('.svg') ||
-    url.pathname.endsWith('.png')
+    url.pathname.endsWith('.png') ||
+    url.pathname.endsWith('.woff2')
   ) {
     event.respondWith(
       caches.match(event.request).then((cachedResponse) => {
@@ -274,24 +322,58 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
-  // Everything else is Network-First, fallback to cache
+  // Next.js App Router Flight/RSC payloads: Network-First keyed by pathname so dynamic query params (e.g. /timer?task=...) work offline
+  const isRscRequest =
+    event.request.headers.get('RSC') === '1' ||
+    url.searchParams.has('_rsc');
+  if (isRscRequest) {
+    const rscCacheKey = new Request(`${url.origin}${url.pathname}?__rsc=1`);
+    event.respondWith(
+      fetch(event.request)
+        .then((networkResponse) => {
+          if (networkResponse.status === 200) {
+            const clone = networkResponse.clone();
+            caches.open(CACHE_NAME).then((cache) => cache.put(rscCacheKey, clone));
+          }
+          return networkResponse;
+        })
+        .catch(async () => {
+          const cachedExact = await caches.match(event.request);
+          if (cachedExact) return cachedExact;
+          const cachedPath = await caches.match(rscCacheKey);
+          if (cachedPath) return cachedPath;
+          return new Response('', { status: 503 });
+        })
+    );
+    return;
+  }
+
+  // HTML Navigations & Everything else: Network-First, fallback to exact match -> normalized pathname -> root app shell
+  const isNavigation = event.request.mode === 'navigate';
+  const normalizedPathKey = new Request(`${url.origin}${url.pathname}`);
+
   event.respondWith(
     fetch(event.request)
       .then((networkResponse) => {
         if (networkResponse.status === 200) {
-          const responseToCache = networkResponse.clone();
+          const clone1 = networkResponse.clone();
+          const clone2 = isNavigation && url.search ? networkResponse.clone() : null;
           caches.open(CACHE_NAME).then((cache) => {
-            cache.put(event.request, responseToCache);
+            cache.put(event.request, clone1);
+            if (clone2) {
+              cache.put(normalizedPathKey, clone2);
+            }
           });
         }
         return networkResponse;
       })
       .catch(async (error) => {
         const cachedResponse = await caches.match(event.request);
-        if (cachedResponse) {
-          return cachedResponse;
-        }
-        if (event.request.mode === 'navigate') {
+        if (cachedResponse) return cachedResponse;
+
+        if (isNavigation) {
+          const pathCache = await caches.match(normalizedPathKey);
+          if (pathCache) return pathCache;
           const rootCache = await caches.match('/');
           if (rootCache) return rootCache;
         }

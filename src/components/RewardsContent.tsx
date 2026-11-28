@@ -228,6 +228,10 @@ export function RewardsContent() {
 
   const submitRedemption = async (payload: RedemptionPayload) => {
       if (!user || !selectedReward || !payload) return;
+      if (typeof navigator !== 'undefined' && !navigator.onLine) {
+          setAuditError("Cash redemptions require an active internet connection. Your coins are safely saved!");
+          return;
+      }
       if (credits < selectedReward.credits) {
           setAuditError(`Insufficient DM Coins: You need ${selectedReward.credits.toLocaleString()} coins to claim this reward.`);
           return;

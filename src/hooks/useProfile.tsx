@@ -15,6 +15,12 @@ import { db } from "@/lib/firebase";
 import { doc, getDoc, setDoc, onSnapshot, updateDoc, collection, query, where, getDocs, writeBatch, runTransaction, increment } from "firebase/firestore";
 import type { ProfileType, CustomProfession, UserProfile, Day } from "@/types";
 import { ROUTINE_TEMPLATE_VERSION, profileToRoutineMap, defaultRoutines } from '@/lib/routines';
+import {
+  enqueueOfflineMutation,
+  addPendingCoinDelta,
+  flushOfflineOutbox,
+  mergePendingProfilePatches,
+} from '@/lib/offlineSyncQueue';
 
 
 export type Profession = {
@@ -101,11 +107,18 @@ export function ProfileProvider({ children }: { children: ReactNode }) {
         try { if(updated) localStorage.setItem(`user-profile_${user.uid}`, JSON.stringify(updated)); } catch(e) {}
         return updated;
     });
-    if (!isOffline && isSyncEnabled) {
+    const offlineNow = isOffline || (typeof navigator !== 'undefined' && !navigator.onLine);
+    if (!offlineNow && isSyncEnabled) {
       try {
         const profileRef = doc(db, 'users', user.uid);
         await updateDoc(profileRef, data);
-      } catch (error) { console.error("Failed to update profile data", error); }
+        return;
+      } catch (error) {
+        console.warn("Profile update queued for offline sync:", error);
+      }
+    }
+    if (isSyncEnabled) {
+      enqueueOfflineMutation(user.uid, { type: 'PROFILE_PATCH', data });
     }
   }, [user, isOffline, isSyncEnabled]);
 
@@ -131,7 +144,8 @@ export function ProfileProvider({ children }: { children: ReactNode }) {
         return updated;
     });
 
-    if (!isOffline && isSyncEnabled) {
+    const offlineNow = isOffline || (typeof navigator !== 'undefined' && !navigator.onLine);
+    if (!offlineNow && isSyncEnabled) {
       try {
         const profileRef = doc(db, 'users', user.uid);
         await updateDoc(profileRef, {
@@ -140,9 +154,13 @@ export function ProfileProvider({ children }: { children: ReactNode }) {
           slakeBalance: increment(amount),
           coins: increment(amount),
         });
+        return;
       } catch (error) {
-        console.error("Failed to increment user coins:", error);
+        console.warn("Coin increment queued for offline sync:", error);
       }
+    }
+    if (isSyncEnabled) {
+      addPendingCoinDelta(user.uid, amount);
     }
   }, [user, isOffline, isSyncEnabled]);
 
@@ -203,6 +221,15 @@ export function ProfileProvider({ children }: { children: ReactNode }) {
         setLoading(false);
         return;
     }
+
+    // Immediately hydrate cached profile from localStorage for zero-latency offline/startup render
+    try {
+        const cachedProfile = localStorage.getItem(`user-profile_${user.uid}`);
+        if (cachedProfile) {
+            setProfileData(mergePendingProfilePatches(user.uid, JSON.parse(cachedProfile)));
+            setLoading(false);
+        }
+    } catch {}
 
     if (isOffline || !isSyncEnabled) {
         setLoading(true);
@@ -326,16 +353,17 @@ export function ProfileProvider({ children }: { children: ReactNode }) {
             await setDoc(profileRef, dataToSet); // This creates the user doc if it doesn't exist
         }
 
-        setProfileData(dataToSet);
+        const mergedProfile = mergePendingProfilePatches(user.uid, dataToSet);
+        setProfileData(mergedProfile);
 
         try {
-            localStorage.setItem(`user-profile_${user.uid}`, JSON.stringify(dataToSet));
+            localStorage.setItem(`user-profile_${user.uid}`, JSON.stringify(mergedProfile));
         } catch (e) {
             console.warn("Could not write profile to localStorage");
         }
         
-        if (dataToSet.profile) {
-            await initializeUserTasks(user.uid, dataToSet.profile);
+        if (mergedProfile.profile) {
+            await initializeUserTasks(user.uid, mergedProfile.profile);
         }
         setLoading(false);
 
@@ -343,8 +371,19 @@ export function ProfileProvider({ children }: { children: ReactNode }) {
         console.error("Error fetching profile:", error);
         setLoading(false);
     });
+
+    const handleSync = () => {
+        if (user && !isOffline && isSyncEnabled) {
+            flushOfflineOutbox(user.uid, db).catch(() => {});
+        }
+    };
+    window.addEventListener('app-online-sync', handleSync);
+    handleSync();
     
-    return () => unsubscribe();
+    return () => {
+        unsubscribe();
+        window.removeEventListener('app-online-sync', handleSync);
+    };
 
   }, [user, isOffline, isSyncEnabled, initializeUserTasks]);
 
@@ -424,14 +463,19 @@ export function ProfileProvider({ children }: { children: ReactNode }) {
         return updated;
     });
 
-    if (user && !isOffline && isSyncEnabled) {
+    const offlineNow = isOffline || (typeof navigator !== 'undefined' && !navigator.onLine);
+    if (user && !offlineNow && isSyncEnabled) {
         try {
             const profileRef = doc(db, 'users', user.uid);
             await updateDoc(profileRef, { profile: newProfile });
             await initializeUserTasks(user.uid, newProfile);
+            return;
         } catch (error) {
-            console.error("Failed to set profile: ", error);
+            console.warn("Set profile queued for offline sync:", error);
         }
+    }
+    if (user && isSyncEnabled) {
+        enqueueOfflineMutation(user.uid, { type: 'PROFILE_PATCH', data: { profile: newProfile } });
     }
   }, [user, isOffline, isSyncEnabled, profile, profileData, initializeUserTasks]);
   
@@ -444,13 +488,18 @@ export function ProfileProvider({ children }: { children: ReactNode }) {
         localStorage.setItem(`user-profile_${user.uid}`, JSON.stringify(updatedData));
     } catch(e) { console.warn("Could not access localStorage for profile"); }
 
-    if (user && !isOffline && isSyncEnabled) {
+    const offlineNow = isOffline || (typeof navigator !== 'undefined' && !navigator.onLine);
+    if (user && !offlineNow && isSyncEnabled) {
         try {
             const profileRef = doc(db, 'users', user.uid);
             await updateDoc(profileRef, { daysOff: newDaysOff });
+            return;
         } catch (error) {
-            console.error("Failed to set day off: ", error);
+            console.warn("Set days off queued for offline sync:", error);
         }
+    }
+    if (user && isSyncEnabled) {
+        enqueueOfflineMutation(user.uid, { type: 'PROFILE_PATCH', data: { daysOff: newDaysOff } });
     }
   }, [user, isOffline, isSyncEnabled, profileData]);
 

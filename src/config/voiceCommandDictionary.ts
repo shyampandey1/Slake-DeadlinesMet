@@ -1039,6 +1039,38 @@ export function assembleSpeechRecognitionResults(results: ArrayLike<any>): strin
   return sanitizeSpeechTranscript(accumulated);
 }
 
+/**
+ * Extracts up to `maxAlts` alternative full-transcript hypotheses from a SpeechRecognitionResultList.
+ * Useful on mobile Chrome when hypothesis #0 has STT misrecognitions while #1/#2 has the clean phrase.
+ */
+export function extractSpeechAlternatives(results: ArrayLike<any>, maxAlts: number = 5): string[] {
+  if (!results || !results.length) return [];
+  const primary = assembleSpeechRecognitionResults(results);
+  const out: string[] = [];
+  const seen = new Set<string>();
+
+  if (primary) {
+    seen.add(primary.toLowerCase());
+    out.push(primary);
+  }
+
+  // Also collect alternatives from the last cumulative segment (or single-result list)
+  const lastIdx = results.length - 1;
+  const lastRes = results[lastIdx];
+  if (lastRes && typeof lastRes.length === 'number') {
+    const limit = Math.min(lastRes.length, maxAlts);
+    for (let a = 0; a < limit; a++) {
+      const altText = sanitizeSpeechTranscript((lastRes[a]?.transcript || '').trim());
+      if (altText && !seen.has(altText.toLowerCase())) {
+        seen.add(altText.toLowerCase());
+        out.push(altText);
+      }
+    }
+  }
+
+  return out;
+}
+
 export function normalizeVoiceSpeech(text: string): string {
   let lower = sanitizeSpeechTranscript(text).toLowerCase().trim();
   const numMap: [RegExp, string][] = [
@@ -1063,6 +1095,12 @@ export function normalizeVoiceSpeech(text: string): string {
   for (const [pat, val] of numMap) {
     lower = lower.replace(pat, val);
   }
+  // Common mobile ASR phonetic / homophone corrections
+  lower = lower.replace(/\b(?:class|galss|glss|grass)\s+of\s+water\b/gi, 'glass of water');
+  lower = lower.replace(/\b(?:class|galss)\s+water\b/gi, 'glass of water');
+  lower = lower.replace(/\bleet\s+code\b/gi, 'leetcode');
+  lower = lower.replace(/\b(?:medecine|medicin)\b/gi, 'medicine');
+  lower = lower.replace(/\b(?:chay|chaye)\b/gi, 'chai');
   lower = lower.replace(/\bbreating\b/gi, 'breathing');
   lower = lower.replace(/\bbreth\b/gi, 'breath');
   lower = lower.replace(/\bbrething\b/gi, 'breathing');
@@ -1072,6 +1110,8 @@ export function normalizeVoiceSpeech(text: string): string {
   lower = lower.replace(/\bpomodora\b/gi, 'pomodoro');
   lower = lower.replace(/\bduolingo\b/gi, 'duolingo');
   lower = lower.replace(/\bco-op\b/gi, 'co op');
+  // Strip clipped trailing "ute" fragment from truncated "minute"
+  lower = lower.replace(/\s+ute$/i, '');
   lower = lower.replace(/[?.!,]+$/g, '').trim();
   return lower;
 }
@@ -1311,10 +1351,10 @@ export function computeDiceCoefficient(str1: string, str2: string): number {
  * to extract the raw candidate task name from spoken audio transcripts.
  */
 export function extractTaskQueryFromSpeech(text: string): string {
-  let s = text.toLowerCase().trim();
+  let s = normalizeVoiceSpeech(text);
   // Strip leading command prefixes and articles
   s = s.replace(
-    /^(?:please\s+|can\s+you\s+|i\s+(?:want|need)\s+to\s+|let'?s\s+|time\s+(?:to|for)\s+|start\s+(?:a\s+|the\s+)?|begin\s+(?:a\s+|the\s+)?|do\s+(?:a\s+|the\s+)?|run\s+(?:a\s+|the\s+)?|launch\s+(?:a\s+|the\s+)?|timer\s+(?:for|on)\s+|focus\s+on\s+|work\s+on\s+|a\s+|an\s+|the\s+)+/i,
+    /^(?:please\s+|can\s+you\s+|i\s+(?:want|need)\s+to\s+|let'?s\s+|time\s+(?:to|for)\s+|to\s+(?:get|have|do|start)\s+(?:a\s+|the\s+)?|start\s+(?:a\s+|the\s+)?|begin\s+(?:a\s+|the\s+)?|do\s+(?:a\s+|the\s+)?|run\s+(?:a\s+|the\s+)?|launch\s+(?:a\s+|the\s+)?|timer\s+(?:for|on)\s+|focus\s+on\s+|work\s+on\s+|uh\s+|um\s+|a\s+|an\s+|the\s+)+/i,
     ''
   );
   // Strip trailing duration phrases (e.g., "for 90 minutes", "for an hour", "in 15 mins")
@@ -1323,7 +1363,7 @@ export function extractTaskQueryFromSpeech(text: string): string {
     ''
   );
   // Strip trailing fillers
-  s = s.replace(/\s+(?:timer|session|block|countdown|task)$/i, '');
+  s = s.replace(/\s+(?:timer|session|block|countdown|task|ute)$/i, '');
   return s.trim();
 }
 
@@ -1333,7 +1373,8 @@ export function extractTaskQueryFromSpeech(text: string): string {
 export const TASK_STOP_WORDS = new Set([
   'start', 'begin', 'do', 'run', 'launch', 'timer', 'session', 'task',
   'a', 'an', 'the', 'and', 'or', 'to', 'for', 'of', 'in', 'on', 'with',
-  'my', 'your', 'please', 'can', 'you', 'i', 'want', 'need', 'lets', 'let', '&'
+  'my', 'your', 'please', 'can', 'you', 'i', 'want', 'need', 'lets', 'let',
+  'some', 'uh', 'um', 'just', 'now', 'today', '&',
 ]);
 
 /**

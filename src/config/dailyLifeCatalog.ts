@@ -1,4 +1,9 @@
 import type { LifestyleCategory } from '@/types';
+import {
+  computeWordAlignment,
+  diceCoefficient,
+  SHARED_TASK_STOP_WORDS,
+} from '@/lib/textSimilarity';
 
 export type DailyLifeDomainGroup =
   | 'Morning & Personal Care'
@@ -2341,10 +2346,14 @@ export function findCatalogTaskById(taskId: string): DailyLifeTaskSpec | undefin
 
 /**
  * Looks up a Daily Life catalog entry by exact TaskTitle, exact Utterance,
- * or normalized substring/keyword overlap.
+ * normalized prefix stripping, or high-confidence fuzzy/phonetic match.
  */
 export function findCatalogTaskByTitleOrUtterance(query: string): DailyLifeTaskSpec | undefined {
-  const clean = (query || '').toLowerCase().replace(/[?.!,]+$/g, '').trim();
+  const clean = (query || '')
+    .toLowerCase()
+    .replace(/\b(?:class|galss|glss|grass)\s+of\s+water\b/gi, 'glass of water')
+    .replace(/[?.!,]+$/g, '')
+    .trim();
   if (!clean) return undefined;
 
   const byTitle = CATALOG_BY_TITLE.get(clean);
@@ -2353,9 +2362,10 @@ export function findCatalogTaskByTitleOrUtterance(query: string): DailyLifeTaskS
   const byUtt = CATALOG_BY_UTTERANCE.get(clean);
   if (byUtt) return byUtt;
 
-  // Strip common prefixes like "start ", "begin ", "do ", "log "
+  // Strip common prefixes like "start ", "begin ", "do ", "log ", and articles
   const stripped = clean
-    .replace(/^(?:start|begin|do|run|launch|take|make|have|log)\s+(?:a\s+|an\s+|the\s+|my\s+)?/i, '')
+    .replace(/^(?:start|begin|do|run|launch|take|make|have|log|get|drink)\s+(?:a\s+|an\s+|the\s+|my\s+|some\s+)?/i, '')
+    .replace(/^(?:a|an|the|some|my)\s+/i, '')
     .trim();
   if (stripped && stripped !== clean) {
     const byStrippedTitle = CATALOG_BY_TITLE.get(stripped);
@@ -2364,7 +2374,7 @@ export function findCatalogTaskByTitleOrUtterance(query: string): DailyLifeTaskS
     if (byStrippedUtt) return byStrippedUtt;
   }
 
-  // Fallback: match when taskTitle or utterance matches cleanly
+  // Direct substring match when clean matches cleanly
   for (const item of DAILY_LIFE_TASKS) {
     const titleLower = item.taskTitle.toLowerCase();
     if (clean === titleLower || (clean.length >= 5 && titleLower.includes(clean))) {
@@ -2375,7 +2385,199 @@ export function findCatalogTaskByTitleOrUtterance(query: string): DailyLifeTaskS
     }
   }
 
+  // High-confidence fuzzy match against catalog
+  const fuzzy = matchDailyLifeCatalogFuzzy(clean, { tasksOnly: true, minScore: 0.62 });
+  if (fuzzy) {
+    return fuzzy.item;
+  }
+
   return undefined;
+}
+
+export interface CatalogFuzzyMatch {
+  item: DailyLifeTaskSpec;
+  matchedPhrase: string;
+  score: number;
+  matchedContentTokens: number;
+}
+
+function normalizeForCatalogMatch(raw: string): string {
+  return (raw || '')
+    .toLowerCase()
+    .replace(/\b(?:class|galss|glss|grass)\s+of\s+water\b/gi, 'glass of water')
+    .replace(/\b(?:class|galss)\s+water\b/gi, 'glass of water')
+    .replace(/\bleet\s+code\b/gi, 'leetcode')
+    .replace(/\b(?:medecine|medicin)\b/gi, 'medicine')
+    .replace(/\b(?:chay|chaye)\b/gi, 'chai')
+    .replace(/\s+ute$/i, '')
+    .replace(/\b(?:for|in)\s+\d+(?:\.\d+)?\s*(?:sec|second|seconds|min|minute|minutes|hour|hours|hr|hrs)\b/gi, ' ')
+    .replace(/\b\d+(?:\.\d+)?\s*(?:sec|second|seconds|min|minute|minutes|hour|hours|hr|hrs)\b/gi, ' ')
+    .replace(/[^a-z0-9\s]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+/**
+ * Ranks DAILY_LIFE_CATALOG entries against any noisy STT or typed query using
+ * token alignment, content-token recall, prefix/edit similarity, and bigram Dice.
+ */
+export function findBestCatalogMatches(
+  query: string,
+  options: {
+    tasksOnly?: boolean;
+    hasDuration?: boolean;
+    isImperativeStart?: boolean;
+    limit?: number;
+  } = {}
+): CatalogFuzzyMatch[] {
+  const { tasksOnly = false, hasDuration = false, isImperativeStart = false, limit = 12 } = options;
+  const norm = normalizeForCatalogMatch(query);
+  if (!norm) return [];
+
+  const stripped = norm
+    .replace(/^(?:please|can\s+you|i\s+(?:want|need)\s+to|let\s*s|time\s+(?:to|for)|start|begin|do|run|launch|take|make|have|get|a|an|the|my|some)\s+/i, '')
+    .trim();
+  const queryVariants = stripped && stripped !== norm ? [norm, stripped] : [norm];
+  const queryTokenSets = queryVariants.map((v) => v.split(/\s+/).filter(Boolean));
+
+  const source = tasksOnly ? DAILY_LIFE_TASKS : DAILY_LIFE_CATALOG;
+  const results: CatalogFuzzyMatch[] = [];
+
+  for (const item of source) {
+    if (item.intent === 'TASK_LOG_QUICK' && (hasDuration || isImperativeStart)) {
+      const exactOrNormalizedQuick = item.utterances.some((u) => {
+        const nu = normalizeForCatalogMatch(u);
+        return nu === norm || nu === stripped || nu.replace(/\b(?:my|a|an|the)\b/g, '').replace(/\s+/g, ' ').trim() === norm.replace(/\b(?:my|a|an|the)\b/g, '').replace(/\s+/g, ' ').trim();
+      });
+      const startsWithTimerVerb = /^(?:start|begin|do|run|launch|drink|make)\b/i.test(norm);
+      if (hasDuration || (startsWithTimerVerb && !exactOrNormalizedQuick)) continue;
+    }
+
+    const candidatePhrases = [item.taskTitle, ...item.utterances];
+    let bestPhraseScore = 0;
+    let bestPhrase = item.taskTitle;
+    let bestContentMatches = 0;
+
+    for (const phrase of candidatePhrases) {
+      const pNorm = normalizeForCatalogMatch(phrase);
+      if (!pNorm) continue;
+      const pTokens = pNorm.split(/\s+/).filter(Boolean);
+
+      for (let vi = 0; vi < queryVariants.length; vi++) {
+        const qVar = queryVariants[vi];
+        const qTokens = queryTokenSets[vi];
+
+        if (qVar === pNorm) {
+          bestPhraseScore = 1.0;
+          bestPhrase = phrase;
+          bestContentMatches = pTokens.filter((t) => !SHARED_TASK_STOP_WORDS.has(t)).length || 1;
+          break;
+        }
+
+        const { bidirectionalScore, targetRecall, matchedContentTokens } = computeWordAlignment(
+          qTokens,
+          pTokens,
+          SHARED_TASK_STOP_WORDS
+        );
+        const dice = diceCoefficient(qVar, pNorm);
+
+        // Reward full target phrase recall even when STT prepended/appended noise tokens
+        let score = Math.max(
+          bidirectionalScore * 0.65 + dice * 0.35,
+          targetRecall * 0.72 + dice * 0.28,
+          bidirectionalScore,
+          dice * 0.90
+        );
+
+        // Strong boost if all content words of a short catalog phrase appear in query
+        if (targetRecall >= 0.92 && matchedContentTokens >= 1) {
+          score = Math.max(score, Math.min(0.95, 0.72 + matchedContentTokens * 0.10));
+        }
+
+        // Penalize single-noise hits when zero content tokens aligned
+        if (matchedContentTokens === 0 && dice < 0.60) {
+          score *= 0.65;
+        }
+
+        if (score > bestPhraseScore) {
+          bestPhraseScore = score;
+          bestPhrase = phrase;
+          bestContentMatches = matchedContentTokens;
+        }
+      }
+      if (bestPhraseScore >= 0.99) break;
+    }
+
+    // Also check query content-token coverage across the combined item vocabulary (title + all utterances)
+    const vocabTokens = Array.from(
+      new Set(
+        candidatePhrases
+          .flatMap((p) => normalizeForCatalogMatch(p).split(/\s+/))
+          .filter((t) => t.length >= 2 && !SHARED_TASK_STOP_WORDS.has(t))
+      )
+    );
+    const primaryQTokens = queryTokenSets[queryTokenSets.length - 1] || [];
+    const qContent = primaryQTokens.filter((t) => t.length >= 2 && !SHARED_TASK_STOP_WORDS.has(t));
+    if (qContent.length >= 2 && vocabTokens.length > 0) {
+      const vocabAlign = computeWordAlignment(qContent, vocabTokens, SHARED_TASK_STOP_WORDS);
+      // Query coverage: how many of the user's content words appear in this catalog item's vocabulary
+      let qHits = 0;
+      for (const qt of qContent) {
+        if (vocabTokens.some((vt) => vt === qt || (qt.length >= 4 && vt.startsWith(qt.slice(0, 4))) || (vt.length >= 4 && qt.startsWith(vt.slice(0, 4))))) {
+          qHits++;
+        }
+      }
+      const qCoverage = qHits / qContent.length;
+      if (qCoverage >= 0.85 && qHits >= 2) {
+        const vocabScore = Math.min(0.92, 0.70 + qCoverage * 0.18 + vocabAlign.bidirectionalScore * 0.1);
+        if (vocabScore > bestPhraseScore) {
+          bestPhraseScore = vocabScore;
+          bestPhrase = item.taskTitle;
+          bestContentMatches = qHits;
+        }
+      }
+    }
+
+    if (bestPhraseScore > 0.25) {
+      results.push({
+        item,
+        matchedPhrase: bestPhrase,
+        score: Number(bestPhraseScore.toFixed(4)),
+        matchedContentTokens: bestContentMatches,
+      });
+    }
+  }
+
+  results.sort((a, b) => b.score - a.score || b.matchedContentTokens - a.matchedContentTokens);
+  return results.slice(0, limit);
+}
+
+/**
+ * Returns the single best catalog match only when it clears `minScore` and has
+ * either a strong score (>= 0.65) or a clear margin over the runner-up.
+ */
+export function matchDailyLifeCatalogFuzzy(
+  query: string,
+  options: {
+    tasksOnly?: boolean;
+    hasDuration?: boolean;
+    isImperativeStart?: boolean;
+    minScore?: number;
+  } = {}
+): CatalogFuzzyMatch | null {
+  const { minScore = 0.54, ...rest } = options;
+  const ranked = findBestCatalogMatches(query, { ...rest, limit: 3 });
+  if (ranked.length === 0) return null;
+
+  const top = ranked[0];
+  const secondScore = ranked[1]?.score ?? 0;
+
+  if (top.score < minScore) return null;
+  if (top.matchedContentTokens === 0 && top.score < 0.75) return null;
+  if (top.score >= 0.68 || top.score - secondScore >= 0.08) {
+    return top;
+  }
+  return null;
 }
 
 /**

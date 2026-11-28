@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { useRouter } from "next/navigation";
 import { Button } from "@/components/ui/button";
 import { Download, Bell, X, MapPin } from "lucide-react";
 import { motion, AnimatePresence } from "framer-motion";
@@ -17,19 +18,61 @@ export default function ServiceWorkerRegistrar() {
   const [geoPermissionState, setGeoPermissionState] = useState<string>("prompt");
   const [isVisible, setIsVisible] = useState(true);
   const { user } = useAuth();
+  const router = useRouter();
   const { requestPermissionAndToken, forceSyncToken } = useNotifications();
   const { toast } = useToast();
   const { fetchWeatherForCurrentUserLocation } = useWeather();
 
   useEffect(() => {
-    // 1. Register Unified Service Worker
+    const coreRoutes = [
+      "/",
+      "/timer",
+      "/routine",
+      "/calendar",
+      "/history",
+      "/logbook",
+      "/rewards",
+      "/reformers",
+      "/settings",
+    ];
+
+    // 1. Register Unified Service Worker & warm-cache app routes + loaded static chunks on first visit
     if ("serviceWorker" in navigator) {
       navigator.serviceWorker
         .register("/sw.js")
         .then((reg) => {
           reg.update().catch(() => {});
+          return navigator.serviceWorker.ready;
+        })
+        .then((reg) => {
+          if (typeof navigator !== "undefined" && navigator.onLine && reg?.active) {
+            const loadedAssets: string[] = [];
+            try {
+              document.querySelectorAll('script[src], link[rel="stylesheet"][href]').forEach((el) => {
+                const raw = el.getAttribute("src") || el.getAttribute("href");
+                if (raw && raw.startsWith("/")) loadedAssets.push(raw);
+              });
+            } catch {}
+            reg.active.postMessage({
+              type: "PRECACHE_URLS",
+              urls: Array.from(new Set([...coreRoutes, ...loadedAssets])),
+            });
+          }
         })
         .catch(console.error);
+    }
+
+    // Prefetch all Next.js client routes after initial hydration so offline navigation never misses RSC/JS chunks
+    if (typeof navigator === "undefined" || navigator.onLine) {
+      const prefetchTimer = setTimeout(() => {
+        coreRoutes.forEach((route) => {
+          try {
+            router.prefetch(route);
+          } catch {}
+        });
+      }, 800);
+      // Also clear timer on unmount below
+      (window as any).__slakePrefetchTimer = prefetchTimer;
     }
 
     try {

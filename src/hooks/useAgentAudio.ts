@@ -229,6 +229,11 @@ export function useAgentAudio() {
 
       let audioUrl = blobCache.get(cacheKey);
 
+      // Offline fast-path: skip network TTS immediately and use local Web Speech Synthesis
+      if (!audioUrl && typeof navigator !== 'undefined' && !navigator.onLine) {
+        return fallbackSpeechSynthesis(trimmed);
+      }
+
       // If not cached, fetch from server route with a 1500ms timeout race
       if (!audioUrl) {
         const controller = new AbortController();

@@ -112,6 +112,7 @@ export const useCoOpSession = (sessionId?: string, autoDetect: boolean = false) 
     }, [sessionId, session?.id, user]);
 
     const createSession = useCallback(async (data: Omit<CoOpSession, "id" | "lastActionBy" | "lastActionAt" | "startTime" | "expectedEndTime" | "isPaused" | "timeLeftWhenPaused" | "status"> & {
+        id?: string;
         startTime?: number | null;
         expectedEndTime?: number | null;
         isPaused?: boolean;
@@ -119,7 +120,7 @@ export const useCoOpSession = (sessionId?: string, autoDetect: boolean = false) 
         status?: "waiting" | "running" | "finished";
     }) => {
         if (!user) return null;
-        const id = `${user.uid}_${Date.now()}`;
+        const id = data.id || `${user.uid}_${Date.now()}`;
         const newSession: Omit<CoOpSession, "id"> = {
             taskName: data.taskName,
             initialDuration: data.initialDuration,

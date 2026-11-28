@@ -4,7 +4,7 @@ import { zodResolver } from "@hookform/resolvers/zod";
 import { useForm } from "react-hook-form";
 import { z } from "zod";
 import { useRouter } from "next/navigation";
-import { Play, Users, Plus, Clock, FolderSearch, BrainCircuit } from 'lucide-react';
+import { Play, Users, Plus, Clock, FolderSearch, BrainCircuit, Loader2 } from 'lucide-react';
 import React, { useState, useRef, useEffect, useCallback, useMemo } from "react";
 import type { UseEmblaCarouselType } from 'embla-carousel-react';
 type CarouselApi = any; 
@@ -104,6 +104,7 @@ export default function TaskForm() {
   const [incomingSession, setIncomingSession] = useState<any>(null);
   const { activeTimer, clearTimer } = useActiveTimer();
   const [showActiveTimerAlert, setShowActiveTimerAlert] = useState(false);
+  const [startingTaskKey, setStartingTaskKey] = useState<string | null>(null);
   const [pendingStartParams, setPendingStartParams] = useState<{
     task: string;
     duration: string;
@@ -112,6 +113,12 @@ export default function TaskForm() {
     coOpSessionId?: string;
     joinSessionId?: string;
   } | null>(null);
+
+  useEffect(() => {
+    try {
+      router.prefetch('/timer');
+    } catch {}
+  }, [router]);
 
   const triggerTaskStart = (params: {
     task: string;
@@ -129,7 +136,7 @@ export default function TaskForm() {
     }
   };
 
-  const executeTaskStart = async (params: {
+  const executeTaskStart = (params: {
     task: string;
     duration: string;
     category?: string;
@@ -138,11 +145,9 @@ export default function TaskForm() {
     joinSessionId?: string;
   }) => {
     if (params.joinSessionId) {
-      try {
-        await joinSession(params.joinSessionId);
-      } catch (e) {
+      joinSession(params.joinSessionId).catch((e) => {
         console.error("Failed to join session:", e);
-      }
+      });
     }
 
     const urlParams = new URLSearchParams({
@@ -156,7 +161,19 @@ export default function TaskForm() {
     if (params.coOpSessionId) urlParams.append("coOpSessionId", params.coOpSessionId);
     if (params.joinSessionId && !params.coOpSessionId) urlParams.append("coOpSessionId", params.joinSessionId);
 
-    router.push(`/timer?${urlParams.toString()}`);
+    const targetUrl = `/timer?${urlParams.toString()}`;
+    setStartingTaskKey(`${params.task}-${params.category || ''}`);
+    router.push(targetUrl);
+
+    // Failsafe if Next.js client router stalls on flaky mobile networks
+    if (typeof window !== 'undefined') {
+      const originPath = window.location.pathname;
+      setTimeout(() => {
+        if (window.location.pathname === originPath) {
+          window.location.assign(targetUrl);
+        }
+      }, 1800);
+    }
   };
 
   const form = useForm<z.infer<typeof formSchema>>({
@@ -381,29 +398,29 @@ export default function TaskForm() {
   };
 
   const createCoOpSessionIfPaired = useCallback(
-    async (taskName: string, durationMinutes: number) => {
+    (taskName: string, durationMinutes: number) => {
       if (!profileData?.coWorkerId || !user?.uid) return undefined;
-      try {
-        const sessionId = await createSession({
-          taskName,
-          initialDuration: durationMinutes,
-          participants: [user.uid, profileData.coWorkerId],
-          createdBy: user.uid,
-          status: "running",
-          isPaused: false,
-          expectedEndTime: Date.now() + durationMinutes * 60 * 1000,
-        });
-        return sessionId || undefined;
-      } catch (e) {
+      const sessionId = `${user.uid}_${Date.now()}`;
+      // Fire-and-forget Firestore write so task start navigation is always instant (0ms)
+      createSession({
+        id: sessionId,
+        taskName,
+        initialDuration: durationMinutes,
+        participants: [user.uid, profileData.coWorkerId],
+        createdBy: user.uid,
+        status: "running",
+        isPaused: false,
+        expectedEndTime: Date.now() + durationMinutes * 60 * 1000,
+      }).catch((e) => {
         console.error("Co-op session creation failed:", e);
-        return undefined;
-      }
+      });
+      return sessionId;
     },
     [profileData?.coWorkerId, user?.uid, createSession]
   );
 
-  async function onSubmit(values: z.infer<typeof formSchema>) {
-    const coOpSessionId = await createCoOpSessionIfPaired(values.taskName, values.duration);
+  function onSubmit(values: z.infer<typeof formSchema>) {
+    const coOpSessionId = createCoOpSessionIfPaired(values.taskName, values.duration);
 
     let color = undefined;
     const resolvedCategory =
@@ -570,8 +587,9 @@ export default function TaskForm() {
                                         variant="secondary"
                                         title={`Start ${task.name}`}
                                         aria-label={`Start task: ${task.name}`}
+                                        disabled={startingTaskKey === `${task.name}-${category}`}
                                         className="shrink-0 h-10 w-10 sm:h-11 sm:w-11 min-w-[40px] sm:min-w-[44px] rounded-2xl bg-primary/10 hover:bg-primary text-primary hover:text-primary-foreground border border-primary/20 transition-all duration-200 active:scale-95 shadow-sm flex items-center justify-center self-center"
-                                         onClick={async () => {
+                                         onClick={() => {
                                            let colorVal = undefined;
                                            const categoryData = mergedTasks[category];
                                            if (categoryData && categoryData.color) {
@@ -581,7 +599,7 @@ export default function TaskForm() {
                                              }
                                            }
 
-                                           const coOpSessionId = await createCoOpSessionIfPaired(task.name, task.duration);
+                                           const coOpSessionId = createCoOpSessionIfPaired(task.name, task.duration);
 
                                            triggerTaskStart({
                                              task: task.name,
@@ -592,7 +610,11 @@ export default function TaskForm() {
                                            });
                                          }}
                                       >
-                                        <Play className="w-4 h-4 fill-current ml-0.5" />
+                                        {startingTaskKey === `${task.name}-${category}` ? (
+                                          <Loader2 className="w-4 h-4 animate-spin" />
+                                        ) : (
+                                          <Play className="w-4 h-4 fill-current ml-0.5" />
+                                        )}
                                       </Button>
                                     )}
                                   </div>

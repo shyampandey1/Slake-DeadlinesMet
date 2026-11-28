@@ -11,8 +11,9 @@ import { cn } from '@/lib/utils';
 import { motion } from 'framer-motion';
 import { useActiveTimer } from '@/hooks/useActiveTimer';
 import Link from 'next/link';
-import { Play, Pause, Phone, Users } from 'lucide-react';
+import { Play, Pause, Phone, Users, WifiOff, RefreshCw } from 'lucide-react';
 import { useProfile } from '@/hooks/useProfile';
+import { useOfflineSyncStatus } from '@/lib/offlineSyncQueue';
 
 interface DynamicHeaderProps {
     currentDate: Date;
@@ -70,6 +71,7 @@ export default function DynamicHeader({ currentDate }: DynamicHeaderProps) {
     const { weatherData } = useWeather();
     const { activeTimer } = useActiveTimer();
     const { profileData } = useProfile();
+    const syncStatus = useOfflineSyncStatus(profileData?.userId);
     const [stars, setStars] = useState<React.ReactElement[]>([]);
     const svgContainerRef = useRef<SVGSVGElement>(null);
     const [dimensions, setDimensions] = useState({ width: 0, height: 0 });
@@ -265,6 +267,30 @@ export default function DynamicHeader({ currentDate }: DynamicHeaderProps) {
                                         <span data-weather-indicator className="text-sm font-bold">{weatherData.temp}°</span>
                                         {weatherData.name && <span className="text-[10px] font-medium opacity-70 uppercase tracking-tighter">{weatherData.name}</span>}
                                     </div>
+                                </div>
+                            )}
+                            {(!syncStatus.isOnline || syncStatus.isSyncing || syncStatus.pendingCount > 0) && (
+                                <div className={cn(
+                                    "flex items-center gap-1.5 px-2.5 py-1 rounded-full backdrop-blur-md border text-[11px] font-semibold",
+                                    !syncStatus.isOnline
+                                        ? "bg-amber-500/20 border-amber-400/35 text-amber-200"
+                                        : "bg-sky-500/20 border-sky-400/35 text-sky-200"
+                                )}>
+                                    {!syncStatus.isOnline ? (
+                                        <>
+                                            <WifiOff className="w-3 h-3" />
+                                            <span>
+                                                Offline{syncStatus.pendingCount > 0 ? ` • ${syncStatus.pendingCount} saved` : ''}
+                                            </span>
+                                        </>
+                                    ) : (
+                                        <>
+                                            <RefreshCw className="w-3 h-3 animate-spin" />
+                                            <span>
+                                                {syncStatus.isSyncing ? 'Syncing to cloud...' : `${syncStatus.pendingCount} pending sync`}
+                                            </span>
+                                        </>
+                                    )}
                                 </div>
                             )}
                         </div>

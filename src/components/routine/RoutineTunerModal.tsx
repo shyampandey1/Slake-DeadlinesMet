@@ -305,6 +305,10 @@ export function RoutineTunerModal({
   // When reaching step 5, fetch or synthesize instant preview
   const handleNextStep = async () => {
     if (step === 4) {
+      if (typeof navigator !== 'undefined' && !navigator.onLine) {
+        setStep(5);
+        return;
+      }
       setIsSubmitting(true);
       try {
         const res = await fetch('/api/routine/tune', {

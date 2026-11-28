@@ -26,6 +26,7 @@ import { getDay, set, subDays } from 'date-fns';
 import { defaultRoutines, ROUTINE_TEMPLATE_VERSION, profileToRoutineMap, categoryConfig, wrapRoutineWithMOVERS, commonEveningWindDown, commonBedtimeRoutine, computeCategoryTimeRanges, computeActiveCategory, getAvailableCategories as getCats, getAvailableIcons as getIcons } from '@/lib/routines';
 import { getLocalDateString } from '@/lib/dailyCoins';
 import { format as formatDate, parse, compareDesc } from 'date-fns';
+import { enqueueOfflineMutation, flushOfflineOutbox } from '@/lib/offlineSyncQueue';
 
 // Re-export for easier access in other components
 export const getAvailableCategories = getCats;
@@ -46,15 +47,16 @@ export function useTasks() {
     }
 
     const cacheKey = `${TASKS_CACHE_KEY}_${user.uid}`;
-    if (isOffline || !isSyncEnabled) {
-      try {
-        const cachedTasks = localStorage.getItem(cacheKey);
-        if (cachedTasks) {
-          setTasks(JSON.parse(cachedTasks));
-        }
-      } catch (error) {
-        console.warn("Couldn't access localStorage for tasks");
+    // Immediately hydrate cached tasks so offline or slow network never renders blank
+    try {
+      const cachedTasks = localStorage.getItem(cacheKey);
+      if (cachedTasks) {
+        setTasks(JSON.parse(cachedTasks));
+        setLoading(false);
       }
+    } catch {}
+
+    if (isOffline || !isSyncEnabled) {
       setLoading(false);
       return;
     }
@@ -237,7 +239,8 @@ export function useTasks() {
     }
 
     const cacheKey = `${TASKS_CACHE_KEY}_${user.uid}`;
-    if (isOffline || !isSyncEnabled) {
+    const offlineNow = isOffline || (typeof navigator !== 'undefined' && !navigator.onLine);
+    const saveLocalTask = () => {
       const localId = `local_${new Date().getTime()}_${Math.random().toString(36).substr(2, 5)}`;
       setTasks(prev => {
         const updatedTasks = [{ ...newTask, id: localId, userId: user.uid }, ...prev];
@@ -249,11 +252,20 @@ export function useTasks() {
         return updatedTasks;
       });
       return localId;
+    };
+
+    if (offlineNow || !isSyncEnabled) {
+      return saveLocalTask();
     }
 
-    const encryptedName = await encryptText(task.name, user.uid);
-    const docRef = await addDoc(collection(db, 'users', user.uid, 'tasks'), { ...task, name: encryptedName, createdAt: Timestamp.now()});
-    return docRef.id;
+    try {
+      const encryptedName = await encryptText(task.name, user.uid);
+      const docRef = await addDoc(collection(db, 'users', user.uid, 'tasks'), { ...task, name: encryptedName, createdAt: Timestamp.now()});
+      return docRef.id;
+    } catch (err) {
+      console.warn('Add task offline fallback triggered:', err);
+      return saveLocalTask();
+    }
   }, [user, isOffline, isSyncEnabled, updateUserProfileData, incrementUserCoins]);
 
   const updateTask = useCallback(async (taskId: string, updates: Partial<Task>): Promise<void> => {
@@ -285,7 +297,14 @@ export function useTasks() {
       return updatedTasks;
     });
 
-    if (isOffline || !isSyncEnabled || taskId.startsWith('local_')) {
+    const offlineNow = isOffline || (typeof navigator !== 'undefined' && !navigator.onLine);
+    if (offlineNow || !isSyncEnabled) {
+      if (isSyncEnabled && !taskId.startsWith('local_')) {
+        enqueueOfflineMutation(user.uid, { type: 'TASK_UPDATE', taskId, updates });
+      }
+      return;
+    }
+    if (taskId.startsWith('local_')) {
       return;
     }
 
@@ -306,7 +325,8 @@ export function useTasks() {
       }
       await updateDoc(taskRef, firestoreUpdates);
     } catch (err) {
-      console.warn('Failed to update task in Firestore:', err);
+      console.warn('Failed to update task in Firestore, queued for sync:', err);
+      enqueueOfflineMutation(user.uid, { type: 'TASK_UPDATE', taskId, updates });
     }
   }, [user, isOffline, isSyncEnabled, incrementUserCoins]);
 
@@ -321,7 +341,11 @@ export function useTasks() {
       console.warn("Could not clear tasks from localStorage");
     }
 
-    if (isOffline || !isSyncEnabled) {
+    const offlineNow = isOffline || (typeof navigator !== 'undefined' && !navigator.onLine);
+    if (offlineNow || !isSyncEnabled) {
+      if (isSyncEnabled) {
+        enqueueOfflineMutation(user.uid, { type: 'TASK_CLEAR' });
+      }
       return;
     }
 
@@ -338,6 +362,7 @@ export function useTasks() {
   useEffect(() => {
     const syncOfflineTasks = async () => {
       if (!user || sessionStorage.getItem('SIGNOUT_IN_PROGRESS') || !isSyncEnabled || isOffline) return;
+      if (typeof navigator !== 'undefined' && !navigator.onLine) return;
       
       const cacheKey = `${TASKS_CACHE_KEY}_${user.uid}`;
       try {
@@ -363,6 +388,7 @@ export function useTasks() {
             localStorage.setItem(cacheKey, JSON.stringify(cleanTasks));
           }
         }
+        await flushOfflineOutbox(user.uid, db);
       } catch (e) {
         console.warn("Failed to sync offline tasks", e);
       }
@@ -382,7 +408,23 @@ export function useTasks() {
     if (!targetTask) return;
 
     const newCompleted = !targetTask.completed;
-    setTasks(prev => prev.map(t => t.id === taskId ? { ...t, completed: newCompleted, completedAt: newCompleted ? new Date().toISOString() : undefined } : t));
+    const cacheKey = `${TASKS_CACHE_KEY}_${user.uid}`;
+    setTasks(prev => {
+      const updated = prev.map(t => t.id === taskId ? { ...t, completed: newCompleted, completedAt: newCompleted ? new Date().toISOString() : undefined } : t);
+      try {
+        localStorage.setItem(cacheKey, JSON.stringify(updated));
+      } catch {}
+      return updated;
+    });
+
+    const offlineNow = isOffline || (typeof navigator !== 'undefined' && !navigator.onLine);
+    if (offlineNow || !isSyncEnabled) {
+      if (isSyncEnabled && !taskId.startsWith('local_')) {
+        enqueueOfflineMutation(user.uid, { type: 'TASK_TOGGLE', taskId, completed: newCompleted });
+      }
+      return;
+    }
+    if (taskId.startsWith('local_')) return;
 
     try {
       const taskRef = doc(db, 'users', user.uid, 'tasks', taskId);
@@ -391,9 +433,10 @@ export function useTasks() {
         completedAt: newCompleted ? Timestamp.now() : null,
       });
     } catch (err) {
-      console.warn('Failed to update task completion in Firestore:', err);
+      console.warn('Failed to update task completion in Firestore, queued for sync:', err);
+      enqueueOfflineMutation(user.uid, { type: 'TASK_TOGGLE', taskId, completed: newCompleted });
     }
-  }, [user, tasks]);
+  }, [user, tasks, isOffline, isSyncEnabled]);
 
   return { tasks, loading, addTask, updateTask, clearTasks, toggleTaskCompletion };
 }
@@ -818,7 +861,19 @@ export function usePresetTasks() {
         return prev;
     });
 
-    if (!user || isOffline || !isSyncEnabled) {
+    const offlineNow = isOffline || (typeof navigator !== 'undefined' && !navigator.onLine);
+    if (!user || offlineNow || !isSyncEnabled) {
+        if (user && isSyncEnabled) {
+          if (isLocalTask && updatedFlatTasks) {
+            enqueueOfflineMutation(user.uid, {
+              type: 'PRESET_REPLACE',
+              profession: effectiveProfile,
+              tasks: updatedFlatTasks,
+            });
+          } else {
+            enqueueOfflineMutation(user.uid, { type: 'PRESET_UPDATE', taskId, taskData });
+          }
+        }
         return;
     }
 
@@ -833,7 +888,16 @@ export function usePresetTasks() {
         await updateDoc(doc(db, 'users', user.uid, 'userPresetTasks', taskId), payload);
       }
     } catch (e) {
-      console.warn('[useFirestore] updatePresetTask remote sync warning:', e);
+      console.warn('[useFirestore] updatePresetTask queued for offline sync:', e);
+      if (isLocalTask && updatedFlatTasks) {
+        enqueueOfflineMutation(user.uid, {
+          type: 'PRESET_REPLACE',
+          profession: effectiveProfile,
+          tasks: updatedFlatTasks,
+        });
+      } else {
+        enqueueOfflineMutation(user.uid, { type: 'PRESET_UPDATE', taskId, taskData });
+      }
     }
   };
 
@@ -877,7 +941,19 @@ export function usePresetTasks() {
         return prev;
     });
 
-    if (!user || isOffline || !isSyncEnabled) {
+    const offlineNow = isOffline || (typeof navigator !== 'undefined' && !navigator.onLine);
+    if (!user || offlineNow || !isSyncEnabled) {
+        if (user && isSyncEnabled) {
+          if (isLocalTask && updatedFlatTasks) {
+            enqueueOfflineMutation(user.uid, {
+              type: 'PRESET_REPLACE',
+              profession: effectiveProfile,
+              tasks: updatedFlatTasks,
+            });
+          } else {
+            enqueueOfflineMutation(user.uid, { type: 'PRESET_DELETE', taskId });
+          }
+        }
         return;
     }
 
@@ -888,14 +964,24 @@ export function usePresetTasks() {
         await deleteDoc(doc(db, 'users', user.uid, 'userPresetTasks', taskId));
       }
     } catch (e) {
-      console.warn('[useFirestore] deletePresetTask remote sync warning:', e);
+      console.warn('[useFirestore] deletePresetTask queued for offline sync:', e);
+      if (isLocalTask && updatedFlatTasks) {
+        enqueueOfflineMutation(user.uid, {
+          type: 'PRESET_REPLACE',
+          profession: effectiveProfile,
+          tasks: updatedFlatTasks,
+        });
+      } else {
+        enqueueOfflineMutation(user.uid, { type: 'PRESET_DELETE', taskId });
+      }
     }
   };
   
   const clearAndSetPresetTasks = async (currentProfile: ProfileType, tasks: (Omit<UserPresetTask, 'id' | 'order'> & { category: string })[]) => {
       if (!user) return;
 
-      if (isOffline || !isSyncEnabled) {
+      const offlineNow = isOffline || (typeof navigator !== 'undefined' && !navigator.onLine);
+      if (offlineNow || !isSyncEnabled) {
           const newPreset = tasks.reduce((acc: Preset, task, index) => {
               const category = task.category || 'Default';
               if (!acc[category]) {
@@ -914,6 +1000,13 @@ export function usePresetTasks() {
               localStorage.setItem(getPresetCacheKey(effectiveProfile), JSON.stringify(sortedPreset));
           } catch (e) {
               console.warn("Could not cache preset tasks");
+          }
+          if (isSyncEnabled) {
+            enqueueOfflineMutation(user.uid, {
+              type: 'PRESET_REPLACE',
+              profession: currentProfile,
+              tasks,
+            });
           }
           return;
       }
@@ -1037,15 +1130,15 @@ export function useCalendarEvents() {
     }
 
     const cacheKey = `${EVENTS_CACHE_KEY}_${user.uid}`;
-    if (isOffline || !isSyncEnabled) {
-      try {
-        const cachedEvents = localStorage.getItem(cacheKey);
-        if (cachedEvents) {
-          setEvents(JSON.parse(cachedEvents));
-        }
-      } catch (error) {
-        console.warn("Couldn't access localStorage for events");
+    try {
+      const cachedEvents = localStorage.getItem(cacheKey);
+      if (cachedEvents) {
+        setEvents(JSON.parse(cachedEvents));
+        setLoading(false);
       }
+    } catch {}
+
+    if (isOffline || !isSyncEnabled) {
       setLoading(false);
       return;
     }
@@ -1082,8 +1175,7 @@ export function useCalendarEvents() {
     if (!user) return;
     
     const newEventData = { ...eventData, userId: user.uid };
-
-    if (isOffline || !isSyncEnabled) {
+    const saveLocalEvent = () => {
       const newEvent = { ...newEventData, id: `local_ev_${new Date().getTime()}_${Math.random().toString(36).substr(2, 5)}` };
       const updatedEvents = [...events, newEvent];
       setEvents(updatedEvents);
@@ -1092,29 +1184,50 @@ export function useCalendarEvents() {
       } catch (error) {
         console.warn("Couldn't access localStorage for events");
       }
+    };
+
+    const offlineNow = isOffline || (typeof navigator !== 'undefined' && !navigator.onLine);
+    if (offlineNow || !isSyncEnabled) {
+      saveLocalEvent();
       return;
     }
 
-    const encryptedName = await encryptText(eventData.name, user.uid);
-    const finalEventData = { ...newEventData, name: encryptedName };
-    await addDoc(collection(db, 'users', user.uid, 'userEvents'), finalEventData);
+    try {
+      const encryptedName = await encryptText(eventData.name, user.uid);
+      const finalEventData = { ...newEventData, name: encryptedName };
+      await addDoc(collection(db, 'users', user.uid, 'userEvents'), finalEventData);
+    } catch (err) {
+      console.warn('Add event offline fallback triggered:', err);
+      saveLocalEvent();
+    }
   };
 
   const deleteEvent = async (eventId: string) => {
     if (!user) return;
-    
-    if (isOffline || !isSyncEnabled) {
-        const updatedEvents = events.filter(e => e.id !== eventId);
-        setEvents(updatedEvents);
-         try {
-            localStorage.setItem(`${EVENTS_CACHE_KEY}_${user.uid}`, JSON.stringify(updatedEvents));
-        } catch (error) {
-            console.warn("Couldn't access localStorage for events");
-        }
-        return;
+
+    const updatedEvents = events.filter(e => e.id !== eventId);
+    setEvents(updatedEvents);
+    try {
+      localStorage.setItem(`${EVENTS_CACHE_KEY}_${user.uid}`, JSON.stringify(updatedEvents));
+    } catch (error) {
+      console.warn("Couldn't access localStorage for events");
     }
-    
-    await deleteDoc(doc(db, 'users', user.uid, 'userEvents', eventId));
+
+    const offlineNow = isOffline || (typeof navigator !== 'undefined' && !navigator.onLine);
+    if (offlineNow || !isSyncEnabled) {
+      if (isSyncEnabled && !eventId.startsWith('local_')) {
+        enqueueOfflineMutation(user.uid, { type: 'EVENT_DELETE', eventId });
+      }
+      return;
+    }
+    if (eventId.startsWith('local_')) return;
+
+    try {
+      await deleteDoc(doc(db, 'users', user.uid, 'userEvents', eventId));
+    } catch (err) {
+      console.warn("Event delete queued for offline sync:", err);
+      enqueueOfflineMutation(user.uid, { type: 'EVENT_DELETE', eventId });
+    }
   };
 
   useEffect(() => {
@@ -1142,6 +1255,7 @@ export function useCalendarEvents() {
             localStorage.setItem(cacheKey, JSON.stringify(cleanEvents));
           }
         }
+        await flushOfflineOutbox(user.uid, db);
       } catch (e) {
         console.warn("Failed to sync offline events", e);
       }

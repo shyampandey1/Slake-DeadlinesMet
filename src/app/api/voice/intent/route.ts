@@ -1,7 +1,21 @@
 import { NextResponse } from 'next/server';
 import { VoiceIntentPayloadSchema, VoiceIntentPayload, VoiceCategory, VoiceRoute, JEV_VOICE_DATASET } from '@/types/voice';
 import { callTypeSafeSystemOne, TypeSafeQuestion, extractJevText } from '@/lib/jevClient';
-import { VOICE_COMMAND_DICTIONARY, sanitizeSpeechTranscript, scoreTaskMatch } from '@/config/voiceCommandDictionary';
+import {
+  VOICE_COMMAND_DICTIONARY,
+  sanitizeSpeechTranscript,
+  normalizeVoiceSpeech,
+  scoreTaskMatch,
+  extractTaskQueryFromSpeech,
+} from '@/config/voiceCommandDictionary';
+import {
+  DAILY_LIFE_TASKS,
+  DailyLifeTaskSpec,
+  findCatalogTaskById,
+  findBestCatalogMatches,
+  matchDailyLifeCatalogFuzzy,
+  searchDailyLifeCatalog,
+} from '@/config/dailyLifeCatalog';
 
 /**
  * Normalizes speech input: sanitizes ASR progressive stutters, converts spoken numbers, handles ASR typos, lowercases
@@ -97,17 +111,66 @@ function toTitleCase(str: string): string {
   }).join(' ');
 }
 
+function buildIntentFromCatalog(
+  spec: DailyLifeTaskSpec,
+  extracted: { durationMinutes?: number; durationSeconds?: number },
+  confidence: number
+): VoiceIntentPayload {
+  const hasDuration = extracted.durationSeconds !== undefined || extracted.durationMinutes !== undefined;
+  const finalMinutes =
+    extracted.durationMinutes !== undefined ? extracted.durationMinutes : spec.durationMinutes;
+  const finalSeconds =
+    extracted.durationSeconds !== undefined
+      ? extracted.durationSeconds
+      : finalMinutes !== undefined
+      ? Math.round(finalMinutes * 60)
+      : undefined;
+
+  let speechFeedback = spec.speechFeedback;
+  if (hasDuration && (spec.intent === 'TASK_CREATE' || spec.intent === 'TIMER_START')) {
+    const durLabel =
+      finalSeconds && finalSeconds < 60
+        ? `${finalSeconds}s`
+        : finalMinutes === 1
+        ? '1m'
+        : `${finalMinutes}m`;
+    speechFeedback = `Starting ${durLabel} ${spec.taskTitle}.`;
+  }
+
+  return {
+    taskId: spec.taskId,
+    domainGroup: spec.domainGroup,
+    action: spec.intent as any,
+    actionType: spec.actionType,
+    taskName:
+      spec.intent === 'TASK_CREATE' || spec.intent === 'TASK_LOG_QUICK'
+        ? spec.taskTitle
+        : undefined,
+    category: spec.category as any,
+    durationMinutes: finalMinutes,
+    durationSeconds: finalSeconds,
+    coinsAwarded: spec.coinsAwarded,
+    earnedCoins: spec.coinsAwarded,
+    extendMinutes: spec.actionType === 'EXTEND' ? finalMinutes : undefined,
+    intervalMinutes: spec.actionType === 'SET_INTERVAL' ? finalMinutes : undefined,
+    speechFeedback,
+    confidence: Number(Math.min(0.99, confidence).toFixed(2)),
+  };
+}
+
 /**
- * Parses transcripts against JEV Voice Dataset and canonical dictionary
+ * Parses transcripts against JEV Voice Dataset, canonical dictionary, user routine, and 155-item Daily Life Catalog.
+ * Never invents non-existent tasks from raw STT text.
  */
 function parseVoiceCommand(
   transcript: string,
   currentRoute: string = '/',
   existingTasks: Array<{ name: string; duration?: number; category?: string }> = []
 ): VoiceIntentPayload {
-  const norm = normalizeSpeech(transcript);
+  const norm = normalizeVoiceSpeech(transcript);
   const extracted = extractDuration(norm);
   const hasDuration = extracted.durationSeconds !== undefined || extracted.durationMinutes !== undefined;
+  const isImperativeStart = /^(?:drink|make|do|start|begin|take|perform|set|have|get|let'?s)\b/i.test(norm);
 
   // 1. Direct utterance match against JEV_VOICE_DATASET
   for (const record of JEV_VOICE_DATASET) {
@@ -240,110 +303,71 @@ function parseVoiceCommand(
     }
   }
 
-  // 2.5 Match against user's existing tasks (fuzzy token & dice similarity)
-  if (existingTasks && existingTasks.length > 0) {
-    let bestMatch: { name: string; duration?: number; category?: string } | null = null;
-    let bestScore = 0;
-    let runnerUpScore = 0;
+  // 2.5 Compare user's existing routine tasks AND the 155-item Daily Life Catalog (fuzzy/phonetic)
+  let bestUserTask: { name: string; duration?: number; category?: string } | null = null;
+  let bestUserScore = 0;
+  let runnerUpUserScore = 0;
 
+  if (existingTasks && existingTasks.length > 0) {
     for (const t of existingTasks) {
       if (!t?.name) continue;
-      const s = scoreTaskMatch(transcript, t.name);
-      if (s > bestScore) {
-        runnerUpScore = bestScore;
-        bestScore = s;
-        bestMatch = t;
-      } else if (s > runnerUpScore) {
-        runnerUpScore = s;
+      const s = scoreTaskMatch(norm, t.name);
+      if (s > bestUserScore) {
+        runnerUpUserScore = bestUserScore;
+        bestUserTask = t;
+        bestUserScore = s;
+      } else if (s > runnerUpUserScore) {
+        runnerUpUserScore = s;
       }
     }
-
-    if (bestMatch && bestScore >= 0.52 && (bestScore >= 0.65 || (bestScore - runnerUpScore) >= 0.10)) {
-      const finalMinutes = extracted.durationMinutes !== undefined ? extracted.durationMinutes : (bestMatch.duration || 15);
-      const finalSeconds = extracted.durationSeconds !== undefined ? extracted.durationSeconds : (finalMinutes * 60);
-      const durLabel = finalSeconds < 60 ? `${finalSeconds}s` : finalMinutes === 1 ? '1-minute' : `${finalMinutes}-minute`;
-      const cat = (bestMatch.category as any) || 'Productivity';
-
-      return {
-        action: 'TIMER_START',
-        actionType: 'START',
-        taskName: bestMatch.name,
-        durationMinutes: finalMinutes,
-        durationSeconds: finalSeconds,
-        category: cat,
-        coinsAwarded: 50,
-        earnedCoins: 50,
-        speechFeedback: `Starting ${durLabel} ${bestMatch.name}.`,
-        confidence: Number(Math.min(0.99, Math.max(0.88, bestScore)).toFixed(2)),
-      };
-    }
   }
 
-  // 3. Fallback Dynamic Task Matching (e.g. "drink a glass of water", "code for 20 minutes", "read 15 minutes")
-  let category: VoiceCategory = 'Productivity';
-  if (/drink|water|hydrate|coffee|tea|chai|smoothie|shake|electrolyte|coconut|buttermilk|nimbu|matcha|espresso/i.test(norm)) category = 'Hydration';
-  else if (/breath|oxygen|meditat|mindful|calm|zen|nap|nsdr|nidra|prayer|gratitude|wind\s*down|digital\s*sunset|unplug|decompress/i.test(norm)) category = 'Meditation';
-  else if (/stretch|workout|run|jog|squat|pushup|pullup|plank|gym|exercise|fitness|walk|cycl|bike|yoga|surya|posture|mobility|sunlight|weigh/i.test(norm)) category = 'Fitness';
-  else if (/bed|clean|tidy|hygiene|wash|shower|bath|brush|floss|shave|beard|hair|nail|skincare|sunscreen|moisturiz|laundry|dishes|trash|dust|vacuum|mop|sweep|cook|breakfast|lunch|dinner|snack|fruit|grocer|pet|cage|litter|car|windshield|tire|fuel|vitamin|medicine|eye/i.test(norm)) category = 'Hygiene';
-  else if (/read|book|journal|write|diary|draw|paint|scribe|brainstorm|ideat|sketch|figma|music|guitar|piano|video|thumbnail|podcast|3d\s*print|solder|game|gaming|prune|repot|garden|call\s*mom|call\s*dad|family|friend|language|duolingo|bake|cake/i.test(norm)) category = 'Creativity';
+  const catalogFuzzy = matchDailyLifeCatalogFuzzy(norm, {
+    tasksOnly: false,
+    hasDuration,
+    isImperativeStart,
+    minScore: 0.54,
+  });
 
-  // Category defaults when no duration was explicitly spoken (1 minute for Hydration!)
-  const CATEGORY_DEFAULTS: Record<VoiceCategory, { minutes: number; coins: number }> = {
-    Hydration: { minutes: 1, coins: 30 },
-    Meditation: { minutes: 10, coins: 30 },
-    Fitness: { minutes: 20, coins: 40 },
-    Hygiene: { minutes: 5, coins: 25 },
-    Creativity: { minutes: 15, coins: 30 },
-    Productivity: { minutes: 25, coins: 50 },
-  };
+  const userQualified =
+    bestUserTask !== null &&
+    bestUserScore >= 0.52 &&
+    (bestUserScore >= 0.65 || bestUserScore - runnerUpUserScore >= 0.10);
 
-  const defaultMeta = CATEGORY_DEFAULTS[category];
-  const finalMinutes = extracted.durationMinutes !== undefined ? extracted.durationMinutes : defaultMeta.minutes;
-  const finalSeconds = extracted.durationSeconds !== undefined ? extracted.durationSeconds : (finalMinutes * 60);
-
-  // Clean task name: strip command verbs and explicit durations while preserving natural task names
-  let cleanTask = norm
-    .replace(/\b(?:please|can\s+you|i\s+want\s+to|let'?s|time\s+to|start|begin|do|run|set|session|timer|countdown)\b/gi, ' ')
-    .replace(/\b(?:for|in)\s+\d+(?:\.\d+)?\s*(?:sec|second|seconds|min|minute|minutes|hour|hours|hr|hrs)\b/gi, ' ')
-    .replace(/\b\d+(?:\.\d+)?\s*(?:sec|second|seconds|min|minute|minutes|hour|hours|hr|hrs)\b/gi, ' ')
-    .replace(/\s+/g, ' ')
-    .trim();
-
-  // Strip leading articles ('a ', 'an ', 'the ') so ASR phonetics never generate "A ..."
-  cleanTask = cleanTask.replace(/^(?:a|an|the)\s+/i, '').trim();
-
-  // Map any hydration phrase to the canonical "Drink a Glass of Water"
-  if (category === 'Hydration' || /\b(?:water|hydrate|hydration)\b/i.test(cleanTask)) {
-    cleanTask = 'Drink a Glass of Water';
-  } else if (/\b(?:eye\s+strain|eye\s+exercise|rest\s+(?:my\s+)?eyes|20-20-20)\b/i.test(cleanTask)) {
-    cleanTask = 'Eye Strain Exercise';
+  if (catalogFuzzy && (!userQualified || catalogFuzzy.score >= bestUserScore)) {
+    return buildIntentFromCatalog(
+      catalogFuzzy.item,
+      extracted,
+      Math.max(0.84, Math.min(0.94, catalogFuzzy.score))
+    );
   }
 
-  const finalName = cleanTask
-    ? toTitleCase(cleanTask)
-    : (category === 'Hydration' ? 'Drink a Glass of Water' : 'Focus Session');
+  if (userQualified && bestUserTask) {
+    const finalMinutes = extracted.durationMinutes !== undefined ? extracted.durationMinutes : (bestUserTask.duration || 15);
+    const finalSeconds = extracted.durationSeconds !== undefined ? extracted.durationSeconds : (finalMinutes * 60);
+    const durLabel = finalSeconds < 60 ? `${finalSeconds}s` : finalMinutes === 1 ? '1-minute' : `${finalMinutes}-minute`;
+    const cat = (bestUserTask.category as any) || 'Productivity';
 
-  const durLabel = finalSeconds < 60
-    ? `${finalSeconds}s`
-    : finalMinutes === 1 ? '1-minute' : `${finalMinutes}-minute`;
+    return {
+      action: 'TIMER_START',
+      actionType: 'START',
+      taskName: bestUserTask.name,
+      durationMinutes: finalMinutes,
+      durationSeconds: finalSeconds,
+      category: cat,
+      coinsAwarded: 50,
+      earnedCoins: 50,
+      speechFeedback: `Starting ${durLabel} ${bestUserTask.name}.`,
+      confidence: Number(Math.min(0.94, Math.max(0.84, bestUserScore)).toFixed(2)),
+    };
+  }
 
-  // Concise (< 6 words) confirmation
-  const shortTitle = finalName === 'Drink a Glass of Water'
-    ? 'water break'
-    : finalName.split(/\s+/).slice(0, 3).join(' ');
-  const speechFeedback = `Starting ${durLabel} ${shortTitle}.`;
-
+  // 3. Unresolved locally -> Defer to JEV SystemOne catalog selection (never invent non-existent tasks)
   return {
-    action: 'TIMER_START',
-    actionType: 'START',
-    taskName: finalName,
-    durationMinutes: finalMinutes,
-    durationSeconds: finalSeconds,
-    coinsAwarded: defaultMeta.coins,
-    earnedCoins: defaultMeta.coins,
-    category,
-    speechFeedback,
-    confidence: 0.85,
+    action: 'SYSTEM_CONTROL',
+    actionType: 'NO_TASK_MATCH',
+    speechFeedback: "Couldn't match that to a task in your catalog.",
+    confidence: 0.25,
   };
 }
 
@@ -361,88 +385,90 @@ export async function POST(req: Request) {
     }
 
     const existingTasks = (body?.existingTasks || []) as Array<{ name: string; duration?: number; category?: string }>;
+    const semanticCandidates = (body?.semanticCandidates || []) as Array<{
+      taskId: string;
+      taskTitle: string;
+      category: string;
+      domainGroup: string;
+      similarity: number;
+    }>;
 
-    // 1. Check local canonical dictionary, existing tasks, and deterministic slot parser
-    const localResult = parseVoiceCommand(transcript, currentRoute, existingTasks);
+    const norm = normalizeVoiceSpeech(transcript);
+    const extracted = extractDuration(norm);
+    const hasDuration = extracted.durationSeconds !== undefined || extracted.durationMinutes !== undefined;
+    const isImperativeStart = /^(?:drink|make|do|start|begin|take|perform|set|have|get|let'?s)\b/i.test(norm);
 
-    // 2. Tier 3: JEV TypeSafe Parametric Extraction constrained by matchedDomain
+    // 1. Check local canonical dictionary, existing tasks, and fuzzy 155-item catalog matcher
+    let localResult = parseVoiceCommand(transcript, currentRoute, existingTasks);
+
+    // 2. Tier 3: JEV TypeSafe Selection across shortlisted Catalog Tasks & User Routine
     try {
-      if ((localResult.confidence && localResult.confidence < 0.90) || matchedDomain) {
+      if ((localResult.confidence ?? 0) < 0.90) {
+        // Build compact shortlist of top ~15 existing tasks from EmbeddingGemma + fuzzy + keyword search
+        const candidateSpecs = new Map<string, DailyLifeTaskSpec>();
+
+        for (const sc of semanticCandidates) {
+          const spec = findCatalogTaskById(sc.taskId);
+          if (spec && !candidateSpecs.has(spec.taskId)) {
+            candidateSpecs.set(spec.taskId, spec);
+          }
+        }
+        for (const f of findBestCatalogMatches(norm, { hasDuration, isImperativeStart, limit: 10 })) {
+          if (!candidateSpecs.has(f.item.taskId)) {
+            candidateSpecs.set(f.item.taskId, f.item);
+          }
+        }
+        const strippedQuery = extractTaskQueryFromSpeech(norm);
+        for (const s of searchDailyLifeCatalog(strippedQuery || norm, { limit: 6 })) {
+          if (!candidateSpecs.has(s.taskId)) {
+            candidateSpecs.set(s.taskId, s);
+          }
+        }
+
+        const shortlist = Array.from(candidateSpecs.values()).slice(0, 14);
+        const taskCriteria: Record<string, string> = {};
+        for (const spec of shortlist) {
+          taskCriteria[spec.taskId] = `${spec.taskTitle} [${spec.domainGroup}, ${spec.durationMinutes}m] — phrases: ${spec.utterances.slice(0, 3).join(', ')}`;
+        }
+
+        // Include top matching user routine tasks too
+        const userTaskCriteriaList: Array<{ key: string; task: { name: string; duration?: number; category?: string } }> = [];
+        const scoredUserTasks = existingTasks
+          .map((t, idx) => ({ t, idx, s: scoreTaskMatch(norm, t.name || '') }))
+          .sort((a, b) => b.s - a.s)
+          .slice(0, 4);
+        for (const ut of scoredUserTasks) {
+          if (ut.t?.name) {
+            const key = `USER_TASK:${ut.idx}`;
+            userTaskCriteriaList.push({ key, task: ut.t });
+            taskCriteria[key] = `Routine task: ${ut.t.name} (${ut.t.category || 'Productivity'}, ${ut.t.duration || 15}m)`;
+          }
+        }
+
+        taskCriteria['NO_MATCH'] =
+          'Transcript is unrelated to any listed task/control or is unintelligible speech-to-text noise.';
+
         const state = {
           transcript,
+          normalizedTranscript: norm,
           matchedDomain: matchedDomain || 'GENERAL',
           currentRoute,
           activeTimer: activeTimerState,
+          embeddingGemmaTopCandidates: semanticCandidates.slice(0, 5),
         };
-
-        const domainCriteriaMap: Record<string, Record<string, string>> = {
-          TIMER: {
-            TIMER_START: 'Begin a countdown or focus session',
-            TIMER_PAUSE: 'Pause the running timer',
-            TIMER_RESUME: 'Resume a paused timer',
-            TIMER_STOP: 'Stop or finish the active timer',
-            TIMER_RESTART: 'Restart the active timer',
-            TIMER_EXTEND: 'Add minutes to the active timer',
-            TIMER_REDUCE: 'Subtract minutes from the active timer',
-            TIMER_SET_INTERVAL: 'Configure recurring milestone alert intervals',
-            TIMER_SKIP: 'Skip to the next task in routine',
-          },
-          NAVIGATION: {
-            NAVIGATE: 'Navigate to a screen or route in the app',
-          },
-          ROUTINE: {
-            TIMER_START: 'Start a routine task timer immediately',
-            TASK_CREATE: 'Schedule or start a routine task',
-            TASK_LOG_QUICK: 'Log a completed habit in past tense',
-            ROUTINE_CONTROL: 'Switch routine wrapper or template',
-            ROUTINE_COMPLETE_TASK: 'Mark active routine task as completed',
-          },
-          COOP: {
-            COOP_ACTION: 'Manage co-op partner or group sprint session',
-          },
-          SENSORS: {
-            SENSOR_TOGGLE: 'Toggle eye tracking, gaze control, audio, or haptics',
-          },
-          REWARDS: {
-            REWARDS_ACTION: 'Check coin balance, redeem payout, or pin certificate',
-          },
-          ANALYTICS: {
-            ANALYTICS_ACTION: 'Analyze weekly performance or check MOVERS score',
-          },
-        };
-
-        const constrainedCriteria =
-          (matchedDomain && domainCriteriaMap[matchedDomain]) || {
-            TIMER_START: 'Start a countdown or focus session for a task',
-            TIMER_PAUSE: 'Pause the running timer',
-            TIMER_RESUME: 'Resume a paused timer',
-            TIMER_STOP: 'Stop, end, or finish the active timer',
-            TIMER_RESTART: 'Restart the current active timer',
-            TIMER_EXTEND: 'Add more minutes to the current timer',
-            TIMER_REDUCE: 'Subtract minutes from the current timer',
-            TIMER_SET_INTERVAL: 'Configure recurring milestone alert intervals',
-            TIMER_SKIP: 'Skip to the next task in routine',
-            TASK_LOG_QUICK: 'Log an already completed habit',
-            TASK_CREATE: 'Create or start a new routine task',
-            NAVIGATE: 'Transition to a different screen in the app',
-            ROUTINE_CONTROL: 'Apply routine templates or change wrapper',
-            COOP_ACTION: 'Manage co-op sessions or group timers',
-            SENSOR_TOGGLE: 'Toggle sensors, gaze control, haptics, or soundscapes',
-            REWARDS_ACTION: 'Access rewards, cash redemption, or certificates',
-            ANALYTICS_ACTION: 'View analytics or generate JEV insights',
-            SYSTEM_CONTROL: 'Dismiss HUD, toggle dark mode, or scroll',
-          };
 
         const questions: Record<string, TypeSafeQuestion> = {
-          intentAction: {
+          catalogTaskSelection: {
             type: 'choice',
-            instructions: `Classify the primary voice intent constrained to domain ${matchedDomain || 'ALL'}.`,
-            criteria: constrainedCriteria,
+            instructions:
+              'Pick the single best existing task or command from the dictionary/routine that matches what the user meant (tolerate speech-to-text errors like "class of water" for "glass of water" or "ute" for "minute"). Never invent a new task. Pick NO_MATCH only if none fit.',
+            criteria: taskCriteria,
           },
           targetRouteSlot: {
             type: 'choice',
-            instructions: 'Select the target route if this command navigates or opens a view.',
+            instructions: 'Select the target route only if this command asks to open or navigate to a screen.',
             criteria: {
+              NONE: 'Not a navigation command',
               '/': 'Home dashboard',
               '/routine': 'Daily routine planner',
               '/reformers': 'Reformers League & Co-Op hub',
@@ -456,19 +482,75 @@ export async function POST(req: Request) {
         };
 
         const jevResponse = await callTypeSafeSystemOne({ state, questions });
-        const chosenAction = (extractJevText(jevResponse.answers?.intentAction, '') || (jevResponse.answers?.intentAction as any)?.choice) as any;
-        const chosenRoute = (extractJevText(jevResponse.answers?.targetRouteSlot, '') || (jevResponse.answers?.targetRouteSlot as any)?.choice) as VoiceRoute | undefined;
+        const chosenTaskKey = (
+          extractJevText(jevResponse.answers?.catalogTaskSelection, '') ||
+          (jevResponse.answers?.catalogTaskSelection as any)?.choice ||
+          ''
+        ).trim();
+        const chosenRoute = (
+          extractJevText(jevResponse.answers?.targetRouteSlot, '') ||
+          (jevResponse.answers?.targetRouteSlot as any)?.choice ||
+          ''
+        ).trim() as VoiceRoute | 'NONE';
 
-        if (chosenAction && localResult.confidence && localResult.confidence < 0.90) {
-          localResult.action = chosenAction;
-          if (chosenAction === 'NAVIGATE' && chosenRoute && !localResult.targetRoute) {
-            localResult.targetRoute = chosenRoute;
-            localResult.speechFeedback = `Opening ${chosenRoute.replace('/', '') || 'home'}.`;
+        if (chosenTaskKey && chosenTaskKey !== 'NO_MATCH') {
+          const catalogSpec = findCatalogTaskById(chosenTaskKey);
+          if (catalogSpec) {
+            localResult = buildIntentFromCatalog(catalogSpec, extracted, 0.91);
+          } else if (chosenTaskKey.startsWith('USER_TASK:')) {
+            const matchedUser = userTaskCriteriaList.find((u) => u.key === chosenTaskKey)?.task;
+            if (matchedUser) {
+              const finalMinutes =
+                extracted.durationMinutes !== undefined ? extracted.durationMinutes : (matchedUser.duration || 15);
+              const finalSeconds =
+                extracted.durationSeconds !== undefined ? extracted.durationSeconds : finalMinutes * 60;
+              const durLabel =
+                finalSeconds < 60 ? `${finalSeconds}s` : finalMinutes === 1 ? '1m' : `${finalMinutes}m`;
+              localResult = {
+                action: 'TIMER_START',
+                actionType: 'START',
+                taskName: matchedUser.name,
+                durationMinutes: finalMinutes,
+                durationSeconds: finalSeconds,
+                category: (matchedUser.category as any) || 'Productivity',
+                coinsAwarded: 50,
+                earnedCoins: 50,
+                speechFeedback: `Starting ${durLabel} ${matchedUser.name}.`,
+                confidence: 0.90,
+              };
+            }
           }
+        } else if (chosenRoute && chosenRoute !== 'NONE' && (localResult.confidence ?? 0) < 0.5) {
+          localResult = {
+            action: 'NAVIGATE',
+            targetRoute: chosenRoute,
+            speechFeedback: `Opening ${chosenRoute.replace('/', '') || 'home'}.`,
+            confidence: 0.88,
+          };
+        } else if (chosenTaskKey === 'NO_MATCH' && (localResult.confidence ?? 0) < 0.80) {
+          localResult = {
+            action: 'SYSTEM_CONTROL',
+            actionType: 'NO_TASK_MATCH',
+            speechFeedback: "Couldn't match that to a task. Pick one from Agent DM.",
+            confidence: 0.15,
+          };
         }
       }
     } catch (jevErr) {
       console.warn('[JEV Voice Intent] Upstream JEV TypeSafe fallback:', jevErr);
+      // If JEV is unavailable, fall back to top EmbeddingGemma / fuzzy catalog candidate if clearly relevant
+      if ((localResult.confidence ?? 0) < 0.80) {
+        const bestSem = semanticCandidates[0];
+        const bestSpec = bestSem && bestSem.similarity >= 0.52 ? findCatalogTaskById(bestSem.taskId) : undefined;
+        if (bestSpec) {
+          localResult = buildIntentFromCatalog(bestSpec, extracted, bestSem.similarity);
+        } else {
+          const bestFuzzy = findBestCatalogMatches(norm, { hasDuration, isImperativeStart, limit: 2 });
+          if (bestFuzzy[0] && bestFuzzy[0].score >= 0.48 && bestFuzzy[0].matchedContentTokens >= 1) {
+            localResult = buildIntentFromCatalog(bestFuzzy[0].item, extracted, Math.max(0.80, bestFuzzy[0].score));
+          }
+        }
+      }
     }
 
     // Ensure speechFeedback is concise (< 6 words) when generated dynamically

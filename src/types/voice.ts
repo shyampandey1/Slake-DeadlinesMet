@@ -1797,4 +1797,11 @@ export interface VoiceCommandRequest {
     duration?: number;
     category?: string;
   }>;
+  semanticCandidates?: Array<{
+    taskId: string;
+    taskTitle: string;
+    category: string;
+    domainGroup: string;
+    similarity: number;
+  }>;
 }

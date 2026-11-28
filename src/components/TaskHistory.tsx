@@ -155,6 +155,24 @@ function TaskLogBookContent() {
         setIsSynthesizingRag(true);
         try {
             const results = searchResults.length > 0 ? searchResults : await searchLogsSemantic(searchQuery.trim(), 10);
+            if (typeof navigator !== 'undefined' && !navigator.onLine) {
+                const topTitles = results.slice(0, 3).map((r) => r.title).join(', ');
+                const totalMins = results.reduce((sum, r) => sum + (r.duration || 0), 0);
+                const summary = results.length > 0
+                    ? `Found ${results.length} matching offline log${results.length === 1 ? '' : 's'} (${totalMins} min total): ${topTitles}.`
+                    : `No cached local logs matched "${searchQuery.trim()}".`;
+                setRagExecutiveInsight({
+                    directAnswer: summary,
+                    behavioralCorrelation: results.length > 0
+                        ? `Matched across ${results.length} locally indexed task record${results.length === 1 ? '' : 's'}.`
+                        : 'Offline local semantic search active.',
+                    actionableAdjustment: results.length > 0
+                        ? 'Reconnect to generate deeper JEV cross-session coaching.'
+                        : 'Try searching another task name or category.',
+                    speechSummary: summary,
+                });
+                return;
+            }
             const res = await fetch('/api/analytics/rag-query', {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },

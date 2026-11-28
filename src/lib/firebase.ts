@@ -1,7 +1,12 @@
 
 import { initializeApp, getApps, getApp } from "firebase/app";
 import { getAuth } from "firebase/auth";
-import { getFirestore, initializeFirestore } from "firebase/firestore";
+import {
+  getFirestore,
+  initializeFirestore,
+  persistentLocalCache,
+  persistentMultipleTabManager,
+} from "firebase/firestore";
 import { getAnalytics, isSupported } from "firebase/analytics";
 
 const firebaseConfig = {
@@ -21,6 +26,13 @@ let db: ReturnType<typeof getFirestore>;
 try {
   db = initializeFirestore(app, {
     ignoreUndefinedProperties: true,
+    ...(typeof window !== "undefined"
+      ? {
+          localCache: persistentLocalCache({
+            tabManager: persistentMultipleTabManager(),
+          }),
+        }
+      : {}),
   });
 } catch {
   db = getFirestore(app);

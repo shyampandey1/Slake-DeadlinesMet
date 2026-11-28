@@ -25,6 +25,11 @@ import {
   onSnapshot,
   updateDoc,
 } from 'firebase/firestore';
+import {
+  enqueueOfflineMutation,
+  flushOfflineOutbox,
+  getOutboxMutations,
+} from '@/lib/offlineSyncQueue';
 
 const LOCAL_STORAGE_CUSTOM_ROUTINES_KEY = 'slake_custom_routines_v1';
 const LOCAL_STORAGE_ACTIVE_PROFILE_KEY = 'slake_active_routine_profile_id';
@@ -177,7 +182,10 @@ export function useRoutineStore() {
     const unsub = onSnapshot(
       routinesColRef,
       (snapshot) => {
-        if (!snapshot.empty) {
+        const hasPendingRoutineMuts = getOutboxMutations(user.uid).some((m) =>
+          m.type.startsWith('CUSTOM_ROUTINE_')
+        );
+        if (!snapshot.empty && !hasPendingRoutineMuts) {
           const loaded: CustomRoutineProfile[] = [];
           snapshot.forEach((docSnap) => {
             loaded.push(docSnap.data() as CustomRoutineProfile);
@@ -201,7 +209,16 @@ export function useRoutineStore() {
       }
     );
 
-    return () => unsub();
+    const handleReconnect = () => {
+      if (user && db) {
+        flushOfflineOutbox(user.uid, db).catch(() => {});
+      }
+    };
+    window.addEventListener('app-online-sync', handleReconnect);
+    return () => {
+      unsub();
+      window.removeEventListener('app-online-sync', handleReconnect);
+    };
   }, [user]);
 
   // Save / Overwrite a custom profile
@@ -225,8 +242,12 @@ export function useRoutineStore() {
         localStorage.setItem(LOCAL_STORAGE_ACTIVE_PROFILE_KEY, profile.id);
       } catch (e) {}
 
-      // Sync to Firestore
+      // Sync to Firestore or queue for offline sync
       if (user && db) {
+        if (typeof navigator !== 'undefined' && !navigator.onLine) {
+          enqueueOfflineMutation(user.uid, { type: 'CUSTOM_ROUTINE_SAVE', profile });
+          return;
+        }
         try {
           const docRef = doc(db, 'users', user.uid, 'customRoutines', profile.id);
           await setDoc(docRef, profile, { merge: true });
@@ -237,7 +258,8 @@ export function useRoutineStore() {
             ...(profile.routineVector && profile.routineVector.length > 0 ? { lifestyleVector: profile.routineVector } : {})
           }, { merge: true });
         } catch (err) {
-          console.warn('[useRoutineStore] Failed to save custom routine to Firestore:', err);
+          console.warn('[useRoutineStore] Queued custom routine save for offline sync:', err);
+          enqueueOfflineMutation(user.uid, { type: 'CUSTOM_ROUTINE_SAVE', profile });
         }
       }
     },
@@ -256,9 +278,15 @@ export function useRoutineStore() {
     } catch (e) {}
 
     if (user && db) {
+      if (typeof navigator !== 'undefined' && !navigator.onLine) {
+        enqueueOfflineMutation(user.uid, { type: 'ACTIVE_ROUTINE_SET', profileId });
+        return;
+      }
       setDoc(doc(db, 'users', user.uid), {
         activeRoutineProfileId: profileId || 'default'
-      }, { merge: true }).catch(console.warn);
+      }, { merge: true }).catch(() => {
+        enqueueOfflineMutation(user.uid, { type: 'ACTIVE_ROUTINE_SET', profileId });
+      });
     }
   }, [user]);
 
@@ -267,11 +295,12 @@ export function useRoutineStore() {
     async (profileId: string, newName: string) => {
       const cleanName = newName.trim();
       if (!cleanName) return;
+      const updatedAt = new Date().toISOString();
 
       setCustomProfiles((prev) => {
         const updated = prev.map((p) =>
           p.id === profileId
-            ? { ...p, name: cleanName, updatedAt: new Date().toISOString() }
+            ? { ...p, name: cleanName, updatedAt }
             : p
         );
         try {
@@ -281,11 +310,26 @@ export function useRoutineStore() {
       });
 
       if (user && db) {
+        if (typeof navigator !== 'undefined' && !navigator.onLine) {
+          enqueueOfflineMutation(user.uid, {
+            type: 'CUSTOM_ROUTINE_RENAME',
+            profileId,
+            newName: cleanName,
+            updatedAt,
+          });
+          return;
+        }
         try {
           const docRef = doc(db, 'users', user.uid, 'customRoutines', profileId);
-          await updateDoc(docRef, { name: cleanName, updatedAt: new Date().toISOString() });
+          await updateDoc(docRef, { name: cleanName, updatedAt });
         } catch (e) {
-          console.warn('[useRoutineStore] Failed to rename custom routine in Firestore:', e);
+          console.warn('[useRoutineStore] Queued custom routine rename for offline sync:', e);
+          enqueueOfflineMutation(user.uid, {
+            type: 'CUSTOM_ROUTINE_RENAME',
+            profileId,
+            newName: cleanName,
+            updatedAt,
+          });
         }
       }
     },
@@ -331,11 +375,16 @@ export function useRoutineStore() {
       }
 
       if (user && db) {
+        if (typeof navigator !== 'undefined' && !navigator.onLine) {
+          enqueueOfflineMutation(user.uid, { type: 'CUSTOM_ROUTINE_DELETE', profileId });
+          return;
+        }
         try {
           const docRef = doc(db, 'users', user.uid, 'customRoutines', profileId);
           await deleteDoc(docRef);
         } catch (e) {
-          console.warn('[useRoutineStore] Failed to delete custom routine from Firestore:', e);
+          console.warn('[useRoutineStore] Queued custom routine delete for offline sync:', e);
+          enqueueOfflineMutation(user.uid, { type: 'CUSTOM_ROUTINE_DELETE', profileId });
         }
       }
     },

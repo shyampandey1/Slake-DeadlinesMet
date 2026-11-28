@@ -109,7 +109,8 @@ export default function AuthWrapper({ children }: AuthWrapperProps) {
   const router = useRouter();
 
   useEffect(() => {
-    if (!loading && !user) {
+    const isOnline = typeof navigator === "undefined" || navigator.onLine;
+    if (!loading && !user && isOnline) {
       router.replace("/auth");
     }
   }, [user, loading, router]);

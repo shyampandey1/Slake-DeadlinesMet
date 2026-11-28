@@ -5,7 +5,7 @@ import { motion } from "framer-motion";
 import {
   Mic,
   MicOff,
-  Sparkles,
+  AudioLines,
   Volume2,
   CheckCircle2,
   ChevronDown,
@@ -21,6 +21,7 @@ import {
   Play,
   Zap,
   Coins,
+  ListChecks,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { useVoiceController } from "@/hooks/useVoiceController";
@@ -34,6 +35,7 @@ import {
   DAILY_LIFE_DOMAIN_GROUPS,
   DailyLifeDomainGroup,
   DailyLifeTaskSpec,
+  findCatalogTaskById,
   searchDailyLifeCatalog,
 } from "@/config/dailyLifeCatalog";
 import { getTaskIcon } from "@/lib/iconMap";
@@ -262,13 +264,13 @@ export default function AgentDM() {
                       Agent DM
                     </span>
                     {isModelWarming ? (
-                      <span className="text-[10px] text-amber-300/90 font-mono flex items-center gap-1">
+                      <span className="text-[10px] text-amber-300/90 flex items-center gap-1">
                         <span className="inline-block w-1.5 h-1.5 rounded-full bg-amber-400 animate-pulse" />
-                        Readying AI
+                        Getting ready...
                       </span>
                     ) : (
-                      <span className="text-[10px] text-slate-400 font-mono hidden sm:inline">
-                        • Click to Speak
+                      <span className="text-[10px] text-slate-400 hidden sm:inline">
+                        • Tap to speak
                       </span>
                     )}
                   </div>
@@ -302,8 +304,8 @@ export default function AgentDM() {
                 )}
 
                 {agentState === "THINKING" && (
-                  <span className="text-xs font-bold text-blue-300 font-mono tracking-wide animate-pulse">
-                    EmbeddingGemma...
+                  <span className="text-xs font-semibold text-blue-300 tracking-wide animate-pulse">
+                    Thinking...
                   </span>
                 )}
 
@@ -397,27 +399,32 @@ export default function AgentDM() {
       {/* Expanded Interactive Command Modal */}
       <Dialog open={modalOpen} onOpenChange={setModalOpen}>
         <DialogContent className="bg-slate-950/95 border border-primary/30 text-white p-4 sm:p-6 rounded-3xl backdrop-blur-2xl shadow-2xl w-[95vw] sm:max-w-2xl max-h-[90dvh] !flex flex-col gap-3 overflow-hidden">
-          <DialogHeader className="shrink-0">
-            <DialogTitle className="flex items-center justify-between gap-2 font-headline text-lg text-primary pr-6">
-              <span className="flex items-center gap-2">
-                <Sparkles className="w-5 h-5 text-primary" />
-                Agent DM • Voice &amp; Semantic Search HUD
+          <DialogHeader className="shrink-0 space-y-1.5">
+            <DialogTitle className="flex items-center justify-between gap-2 font-headline text-lg text-white pr-6">
+              <span className="flex items-center gap-2.5">
+                <span className="h-8 w-8 rounded-xl bg-primary/15 border border-primary/25 flex items-center justify-center shrink-0">
+                  <AudioLines className="w-4 h-4 text-primary" />
+                </span>
+                <span>Agent DM</span>
               </span>
-              <Badge variant="outline" className="text-[10px] font-mono border-primary/30 text-primary bg-primary/10">
-                {DAILY_LIFE_CATALOG.length} Commands
+              <Badge
+                variant="outline"
+                className="text-[11px] font-medium border-primary/30 text-primary bg-primary/10 whitespace-nowrap rounded-full px-2.5 py-0.5 shrink-0"
+              >
+                {DAILY_LIFE_CATALOG.length} Tasks
               </Badge>
             </DialogTitle>
-            <DialogDescription className="text-slate-400 text-xs flex flex-wrap items-center justify-between gap-1">
-              <span>Client-Side EmbeddingGemma (HUD ≥55% • AutoExec ≥68%) &amp; JEV Engine.</span>
+            <DialogDescription className="text-slate-400 text-xs flex flex-wrap items-center justify-between gap-1.5">
+              <span>Say or type any task to start a timer or log a habit.</span>
               {isModelWarming ? (
-                <span className="text-[10px] text-amber-300 font-mono flex items-center gap-1">
+                <span className="text-[11px] text-amber-300 flex items-center gap-1.5">
                   <span className="w-1.5 h-1.5 rounded-full bg-amber-400 animate-pulse" />
-                  Warming in background
+                  Getting ready...
                 </span>
               ) : isModelReady ? (
-                <span className="text-[10px] text-emerald-400 font-mono flex items-center gap-1">
+                <span className="text-[11px] text-emerald-400 flex items-center gap-1.5">
                   <span className="w-1.5 h-1.5 rounded-full bg-emerald-400" />
-                  Neural Ready
+                  Ready
                 </span>
               ) : null}
             </DialogDescription>
@@ -426,38 +433,71 @@ export default function AgentDM() {
           <div className="flex-1 min-h-0 overflow-y-auto pr-1 space-y-3.5 pt-1">
             {/* Live Transcript / Speech Feedback */}
             <div className="p-3 rounded-2xl bg-white/5 border border-white/10 space-y-1 shrink-0">
-              <div className="flex items-center justify-between text-[11px] text-slate-400 uppercase font-mono tracking-wider">
-                <span>Active Speech Status</span>
-                <span className="text-primary font-bold">{agentState}</span>
+              <div className="flex items-center justify-between text-[11px] text-slate-400 font-medium">
+                <span>Voice Status</span>
+                <span className="text-primary font-semibold">
+                  {agentState === "IDLE"
+                    ? "Ready"
+                    : agentState === "LISTENING"
+                    ? "Listening"
+                    : agentState === "THINKING"
+                    ? "Thinking"
+                    : agentState === "EXECUTING"
+                    ? "Starting"
+                    : "Speaking"}
+                </span>
               </div>
-              <p className="text-xs sm:text-sm font-medium text-slate-200 min-h-[20px] italic truncate">
+              <p className="text-xs sm:text-sm font-medium text-slate-200 min-h-[20px] truncate">
                 {transcript
                   ? '"' + transcript + '"'
-                  : detectedIntent?.speechFeedback || "Ready for voice or natural language command..."}
+                  : detectedIntent?.speechFeedback || "Tap Speak or type a task below..."}
               </p>
             </div>
 
-            {/* EmbeddingGemma Natural Language Command & Task Search */}
+            {/* Task Search & Quick Command */}
             <div className="space-y-2 shrink-0">
-              <span className="text-[11px] font-bold uppercase tracking-wider text-primary/90 font-mono flex items-center gap-1.5">
-                <Search className="w-3 h-3" />
-                EmbeddingGemma Natural Language &amp; Catalog Search
+              <span className="text-xs font-semibold text-slate-200 flex items-center gap-1.5">
+                <Search className="w-3.5 h-3.5 text-primary" />
+                Find or Start a Task
               </span>
               <form
-                onSubmit={(e) => {
+                onSubmit={async (e) => {
                   e.preventDefault();
-                  if (!nlQuery.trim()) return;
                   const cmd = nlQuery.trim();
-                  setNlQuery("");
-                  setModalOpen(false);
-                  processTextCommand(cmd);
+                  if (!cmd) return;
+
+                  const directById = findCatalogTaskById(cmd);
+                  if (directById) {
+                    setNlQuery("");
+                    setModalOpen(false);
+                    await executeIntent(buildIntentFromCatalogSpec(directById));
+                    return;
+                  }
+
+                  const topSem = semanticMatches[0];
+                  if (
+                    topSem &&
+                    (topSem.similarity >= (topSem.autoExecMinMatch ?? 0.68) ||
+                      (semanticMatches.length === 1 && topSem.similarity >= 0.56))
+                  ) {
+                    setNlQuery("");
+                    setModalOpen(false);
+                    await executeIntent(topSem.intent);
+                    return;
+                  }
+
+                  const ok = await processTextCommand(cmd);
+                  if (ok) {
+                    setNlQuery("");
+                    setModalOpen(false);
+                  }
                 }}
                 className="flex gap-2"
               >
                 <Input
                   value={nlQuery}
                   onChange={(e) => setNlQuery(e.target.value)}
-                  placeholder="Try: make chai, leetcode sprint, take medicine, wash dishes, mute audio..."
+                  placeholder="Try: drink water, make chai, wash dishes, take medicine..."
                   className="bg-white/5 border-white/15 text-xs text-white placeholder:text-slate-500 h-9 rounded-xl focus-visible:ring-primary/50"
                 />
                 {nlQuery && (
@@ -475,9 +515,9 @@ export default function AgentDM() {
                 <Button
                   type="submit"
                   size="sm"
-                  className="h-9 px-3 rounded-xl bg-primary hover:bg-primary/90 text-slate-950 font-bold text-xs gap-1 shrink-0"
+                  className="h-9 px-3.5 rounded-xl bg-primary hover:bg-primary/90 text-slate-950 font-bold text-xs gap-1 shrink-0"
                 >
-                  Run <CornerDownLeft className="w-3 h-3" />
+                  Start <CornerDownLeft className="w-3 h-3" />
                 </Button>
               </form>
 
@@ -499,14 +539,9 @@ export default function AgentDM() {
                       >
                         <div className="min-w-0 flex-1">
                           <div className="flex items-center gap-1.5 min-w-0">
-                            {m.taskId && (
-                              <span className="text-[9px] font-mono px-1.5 py-0.5 rounded bg-white/10 text-slate-300 shrink-0">
-                                {m.taskId}
-                              </span>
-                            )}
-                            <p className="text-xs font-bold text-amber-200 truncate">{m.label}</p>
+                            <p className="text-xs font-semibold text-amber-200 truncate">{m.label}</p>
                             {m.intent.action === "TASK_LOG_QUICK" && m.intent.coinsAwarded ? (
-                              <span className="text-[9px] font-mono text-emerald-300 shrink-0">
+                              <span className="text-[10px] text-emerald-300 shrink-0">
                                 +{m.intent.coinsAwarded} SC
                               </span>
                             ) : null}
@@ -518,13 +553,13 @@ export default function AgentDM() {
                         </div>
                         <span
                           className={cn(
-                            "text-[10px] font-mono px-2 py-0.5 rounded-full shrink-0 ml-2",
+                            "text-[10px] font-medium px-2.5 py-0.5 rounded-full shrink-0 ml-2",
                             isAutoExec
                               ? "text-emerald-300 bg-emerald-500/15 border border-emerald-500/30"
                               : "text-primary bg-primary/10"
                           )}
                         >
-                          {pct}% match
+                          Start
                         </span>
                       </button>
                     );
@@ -536,8 +571,8 @@ export default function AgentDM() {
             {/* Pinned Instant Quick Actions */}
             {!nlQuery.trim() && (
               <div className="space-y-1.5 shrink-0">
-                <span className="text-[11px] font-bold uppercase tracking-wider text-slate-400 font-mono">
-                  Instant Quick Actions
+                <span className="text-xs font-semibold text-slate-300">
+                  Quick Actions
                 </span>
                 <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5">
                   {quickActions.map((action, i) => (
@@ -559,14 +594,14 @@ export default function AgentDM() {
               </div>
             )}
 
-            {/* Complete 15-Domain Catalog Browser (DL-001 through DL-155) */}
+            {/* Complete 15-Domain Catalog Browser */}
             <div className="flex flex-col gap-2">
               <div className="flex items-center justify-between gap-2 shrink-0">
-                <span className="text-[11px] font-bold uppercase tracking-wider text-slate-400 font-mono">
-                  Daily Life &amp; Agent Directory ({filteredCatalog.length})
+                <span className="text-xs font-semibold text-slate-300">
+                  All Tasks ({filteredCatalog.length})
                 </span>
-                <span className="text-[10px] text-slate-500 font-mono">
-                  Click any task to start or quick-log
+                <span className="text-[11px] text-slate-400">
+                  Tap any task to start
                 </span>
               </div>
 
@@ -606,11 +641,11 @@ export default function AgentDM() {
                 <div className="space-y-1.5 pr-2">
                   {filteredCatalog.length === 0 ? (
                     <p className="text-xs text-slate-400 text-center py-6">
-                      No catalog items match "{nlQuery}". Press Run to execute as a custom command.
+                      No matching tasks for "{nlQuery}". Try another phrase or clear the search.
                     </p>
                   ) : (
                     filteredCatalog.map((item) => {
-                      const ItemIcon = getTaskIcon(item.icon, Sparkles);
+                      const ItemIcon = getTaskIcon(item.icon, ListChecks);
                       const isQuickLog = item.intent === "TASK_LOG_QUICK";
                       const isControl = item.domainGroup === "Timer & Agent Controls";
                       return (
@@ -630,15 +665,12 @@ export default function AgentDM() {
                             </div>
                             <div className="min-w-0 flex-1">
                               <div className="flex items-center gap-1.5 min-w-0">
-                                <span className="text-[9px] font-mono text-slate-400 shrink-0">
-                                  {item.taskId}
-                                </span>
                                 <span className="text-xs font-semibold text-slate-100 truncate">
                                   {item.taskTitle}
                                 </span>
                               </div>
                               <p className="text-[10px] text-slate-400 truncate">
-                                "{item.utterances[0]}" • {item.domainGroup}
+                                Say "{item.utterances[0]}" • {item.domainGroup}
                               </p>
                             </div>
                           </div>
@@ -694,7 +726,7 @@ export default function AgentDM() {
                   </>
                 ) : (
                   <>
-                    <Mic className="w-4 h-4" /> Speak Command
+                    <Mic className="w-4 h-4" /> Tap to Speak
                   </>
                 )}
               </Button>

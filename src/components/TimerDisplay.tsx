@@ -69,6 +69,7 @@ import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
 import { Music, Settings2 } from "lucide-react";
 import { ambientSounds, soundtracks } from "@/hooks/useAudioSettings";
 import { sanitizeSpeechTranscript, toTitleCaseLocal } from "@/config/voiceCommandDictionary";
+import { findCatalogTaskByTitleOrUtterance } from "@/config/dailyLifeCatalog";
 import GazeTracker from "./GazeTracker";
 import { useAgentAudio } from "@/hooks/useAgentAudio";
 import { saveLogVectorRecord } from "@/lib/logVectorStore";
@@ -107,8 +108,12 @@ const getWeatherIcon = (code: number, isNight: boolean): LucideIcon => {
 export default function TimerDisplay({ taskName: rawTaskName, initialDuration, remainingSeconds, taskId, category, color, expectedEndTime, coOpSessionId, forceRestart, autoStart }: TimerDisplayProps) {
   const taskName = useMemo(() => {
     const cleaned = sanitizeSpeechTranscript(rawTaskName || "Focus Session");
-    if (/^(?:drink(?:\s+a|\s+some)?(?:\s+glass\s+of)?\s+water|glass\s+of\s+water|hydrate)$/i.test(cleaned)) {
-      return "Drink a Glass of Water";
+    if (/^(?:drink(?:\s+a|\s+some)?(?:\s+glass\s+of)?\s+water|a\s+glass\s+of\s+water|glass\s+of\s+water|hydrate)$/i.test(cleaned)) {
+      return "Drink Water";
+    }
+    const catalogMatch = findCatalogTaskByTitleOrUtterance(cleaned);
+    if (catalogMatch && catalogMatch.domainGroup !== "Timer & Agent Controls") {
+      return catalogMatch.taskTitle;
     }
     if (cleaned.toLowerCase() !== (rawTaskName || "").toLowerCase().trim()) {
       return toTitleCaseLocal(cleaned);
@@ -285,6 +290,7 @@ export default function TimerDisplay({ taskName: rawTaskName, initialDuration, r
     );
 
     if (isFatigueTriggered) {
+      if (typeof navigator !== 'undefined' && !navigator.onLine) return;
       setLastPacingCheckTime(now);
       try {
         const res = await fetch('/api/timer/adaptive-pacing', {
@@ -442,7 +448,7 @@ export default function TimerDisplay({ taskName: rawTaskName, initialDuration, r
   }, []);
 
   const cancelScheduledNotification = useCallback(async () => {
-    if (user?.uid) {
+    if (user?.uid && (typeof navigator === 'undefined' || navigator.onLine)) {
       fetch('/api/timer/schedule-notification', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -490,7 +496,7 @@ export default function TimerDisplay({ taskName: rawTaskName, initialDuration, r
           .catch(() => {});
       }
 
-      if (user?.uid) {
+      if (user?.uid && (typeof navigator === 'undefined' || navigator.onLine)) {
         let deviceId: string | undefined;
         try {
           deviceId = sessionStorage.getItem('deadlinesmet_device_id') || undefined;
@@ -792,6 +798,13 @@ export default function TimerDisplay({ taskName: rawTaskName, initialDuration, r
         currentRoutineIdx !== -1 && currentRoutineIdx + 1 < userRoutine.length
           ? userRoutine[currentRoutineIdx + 1].name
           : userRoutine.find((t) => t.name.toLowerCase() !== taskName.toLowerCase())?.name;
+
+      if (typeof navigator !== 'undefined' && !navigator.onLine) {
+        setMotivationalMessage("Outstanding focus! Saved offline and ready to sync when you're back online.");
+        setSuggestedTask(fallbackNextTask);
+        setIsLoadingAI(false);
+        return;
+      }
 
       try {
         const pastTasks = tasks

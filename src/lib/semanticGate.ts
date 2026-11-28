@@ -9,6 +9,11 @@ import {
   clientEmbedder,
 } from './clientEmbedder';
 import { JEV_VOICE_DATASET, VoiceIntentPayload, VoiceCategory } from '@/types/voice';
+import {
+  DAILY_LIFE_CATALOG,
+  DailyLifeTaskSpec,
+  findBestCatalogMatches,
+} from '@/config/dailyLifeCatalog';
 import { LifestyleCategory } from '@/types';
 import {
   sanitizeSpeechTranscript,
@@ -223,6 +228,20 @@ let isEnrichingAnchors = false;
 
 let cachedIntentExemplars: IndexedIntentExemplar[] | null = null;
 let isEnrichingExemplars = false;
+
+interface IndexedCatalogEntry {
+  spec: DailyLifeTaskSpec;
+  descriptor: string;
+  normalizedTitle: string;
+  tokens: string[];
+  domain: Exclude<SemanticDomain, 'OUT_OF_DOMAIN'>;
+  vector: EmbeddingVector;
+  deterministicVector: EmbeddingVector;
+}
+
+let cachedCatalogEntries: IndexedCatalogEntry[] | null = null;
+let isEnrichingCatalog = false;
+let cachedCatalogDetFlat: Float32Array | null = null;
 
 function mapIntentToDomain(intent: string): Exclude<SemanticDomain, 'OUT_OF_DOMAIN'> {
   switch (intent) {
@@ -458,12 +477,97 @@ export async function ensureIntentEmbeddingsInitialized(): Promise<IndexedIntent
   return exemplars;
 }
 
+function getCatalogDetMatrix(entries: IndexedCatalogEntry[]): Float32Array {
+  if (cachedCatalogDetFlat && cachedCatalogDetFlat.length === entries.length * 128) {
+    return cachedCatalogDetFlat;
+  }
+  const flat = new Float32Array(entries.length * 128);
+  for (let i = 0; i < entries.length; i++) {
+    flat.set(entries[i].deterministicVector, i * 128);
+  }
+  cachedCatalogDetFlat = flat;
+  return flat;
+}
+
+export function getDeterministicCatalogEntries(): IndexedCatalogEntry[] {
+  if (cachedCatalogEntries) return cachedCatalogEntries;
+  const entries: IndexedCatalogEntry[] = [];
+
+  for (const spec of DAILY_LIFE_CATALOG) {
+    const normalizedTitle = normalizeVoiceSpeech(spec.taskTitle);
+    const descriptor = `${spec.taskTitle}. ${spec.utterances.join(', ')}. ${spec.domainGroup}`;
+    const tokens = normalizeVoiceSpeech(`${spec.taskTitle} ${spec.utterances.join(' ')}`)
+      .replace(/[^a-z0-9\s]/g, ' ')
+      .split(/\s+/)
+      .filter(Boolean);
+    const deterministicVector = computeDeterministicSemanticVector(
+      normalizeVoiceSpeech(`${spec.taskTitle} ${spec.utterances.join(' ')}`)
+    );
+
+    entries.push({
+      spec,
+      descriptor,
+      normalizedTitle,
+      tokens: Array.from(new Set(tokens)),
+      domain: mapIntentToDomain(spec.intent),
+      vector: deterministicVector,
+      deterministicVector,
+    });
+  }
+
+  cachedCatalogEntries = entries;
+  return entries;
+}
+
+async function enrichCatalogWithNeuralEmbeddings(): Promise<void> {
+  if (isEnrichingCatalog || !clientEmbedder.isModelReady() || !cachedCatalogEntries) return;
+  isEnrichingCatalog = true;
+
+  try {
+    const batchSize = 10;
+    for (let i = 0; i < cachedCatalogEntries.length; i += batchSize) {
+      const chunk = cachedCatalogEntries.slice(i, i + batchSize);
+      await Promise.all(
+        chunk.map(async (entry) => {
+          if (entry.vector.length > 128) return;
+          try {
+            const neuralVec = await embedText(entry.descriptor);
+            if (neuralVec && neuralVec.length > 0) {
+              entry.vector = neuralVec;
+            }
+          } catch {}
+        })
+      );
+      await new Promise((resolve) => setTimeout(resolve, 15));
+    }
+  } finally {
+    isEnrichingCatalog = false;
+  }
+}
+
+export async function ensureCatalogEmbeddingsInitialized(): Promise<IndexedCatalogEntry[]> {
+  const entries = getDeterministicCatalogEntries();
+  if (clientEmbedder.isModelReady() && !isEnrichingCatalog) {
+    enrichCatalogWithNeuralEmbeddings().catch(() => {});
+  }
+  return entries;
+}
+
+export interface SemanticCatalogCandidate {
+  taskId: string;
+  taskTitle: string;
+  category: VoiceCategory;
+  domainGroup: string;
+  similarity: number;
+}
+
 export interface SemanticGateResult {
   passed: boolean;
   domain: SemanticDomain;
   maxSimilarity: number;
   matchedAnchorPhrase: string | null;
   resolvedIntent?: VoiceIntentPayload | null;
+  topCatalogCandidates?: SemanticCatalogCandidate[];
   backend?: string;
 }
 
@@ -501,13 +605,18 @@ export async function evaluateSemanticGate(
   }
 
   const isNeuralReady = clientEmbedder.isModelReady();
-  const [anchors, exemplars, queryVector] = await Promise.all([
+  const [anchors, exemplars, catalogEntries, queryVector] = await Promise.all([
     ensureDomainAnchorsInitialized(),
     ensureIntentEmbeddingsInitialized(),
+    ensureCatalogEmbeddingsInitialized(),
     isNeuralReady ? embedText(clean) : Promise.resolve([]),
   ]);
+  const coreQuery = extractTaskQueryFromSpeech(clean) || clean;
   const queryDetVector = computeDeterministicSemanticVector(clean);
+  const coreDetVector =
+    coreQuery !== clean ? computeDeterministicSemanticVector(coreQuery) : queryDetVector;
   const queryTokens = clean.replace(/[^a-z0-9\s]/g, ' ').split(/\s+/).filter(Boolean);
+  const coreTokens = coreQuery.replace(/[^a-z0-9\s]/g, ' ').split(/\s+/).filter(Boolean);
 
   let maxSimilarity = -1;
   let bestDomain: Exclude<SemanticDomain, 'OUT_OF_DOMAIN'> = 'TIMER';
@@ -538,6 +647,7 @@ export async function evaluateSemanticGate(
   // Also evaluate against the fine-grained EmbeddingGemma Intent Exemplar Index
   let bestExemplar: IndexedIntentExemplar | null = null;
   let bestExemplarScore = -1;
+  let secondExemplarScore = -1;
   const extracted = extractVoiceDuration(clean);
   const hasExplicitDuration =
     extracted.durationSeconds !== undefined || extracted.durationMinutes !== undefined;
@@ -549,6 +659,105 @@ export async function evaluateSemanticGate(
     128
   );
 
+  // On-demand neural embedding of top deterministic/fuzzy catalog entries if background enrichment is still in progress
+  const catalogDetScores = batchCosineSimilarity(
+    coreDetVector,
+    getCatalogDetMatrix(catalogEntries),
+    128
+  );
+  const fuzzyCatalogHits = findBestCatalogMatches(clean, {
+    tasksOnly: false,
+    hasDuration: hasExplicitDuration,
+    isImperativeStart,
+    limit: 12,
+  });
+  const fuzzyScoreByTaskId = new Map<string, number>();
+  for (const hit of fuzzyCatalogHits) {
+    fuzzyScoreByTaskId.set(hit.item.taskId, hit.score);
+  }
+
+  if (isNeuralReady && queryVector.length > 0) {
+    const candidatesToEmbed: IndexedCatalogEntry[] = [];
+    const seenIds = new Set<string>();
+    for (const hit of fuzzyCatalogHits) {
+      const found = catalogEntries.find((c) => c.spec.taskId === hit.item.taskId);
+      if (found && found.vector.length !== queryVector.length && !seenIds.has(found.spec.taskId)) {
+        seenIds.add(found.spec.taskId);
+        candidatesToEmbed.push(found);
+      }
+    }
+    const rankedDet = catalogEntries
+      .map((entry, idx) => ({ entry, det: catalogDetScores[idx] ?? 0 }))
+      .sort((a, b) => b.det - a.det)
+      .slice(0, 8);
+    for (const { entry } of rankedDet) {
+      if (entry.vector.length !== queryVector.length && !seenIds.has(entry.spec.taskId)) {
+        seenIds.add(entry.spec.taskId);
+        candidatesToEmbed.push(entry);
+      }
+    }
+    if (candidatesToEmbed.length > 0) {
+      await Promise.all(
+        candidatesToEmbed.slice(0, 12).map(async (entry) => {
+          try {
+            const neuralVec = await embedText(entry.descriptor);
+            if (neuralVec && neuralVec.length > 0) {
+              entry.vector = neuralVec;
+            }
+          } catch {}
+        })
+      );
+    }
+  }
+
+  // Score all 155 canonical catalog entries (neural + deterministic + fuzzy alignment)
+  const scoredCatalog: Array<{
+    entry: IndexedCatalogEntry;
+    score: number;
+  }> = [];
+
+  for (let i = 0; i < catalogEntries.length; i++) {
+    const entry = catalogEntries[i];
+    if (
+      entry.spec.intent === 'TASK_LOG_QUICK' &&
+      (hasExplicitDuration || (isImperativeStart && !entry.spec.utterances.some((u) => normalizeVoiceSpeech(u) === clean)))
+    ) {
+      continue;
+    }
+
+    let neuralSim = 0;
+    if (queryVector.length > 0 && queryVector.length === entry.vector.length) {
+      neuralSim = cosineSimilarity(queryVector, entry.vector);
+    }
+    const detSim = catalogDetScores[i] ?? cosineSimilarity(coreDetVector, entry.deterministicVector);
+    const lexSim = Math.max(
+      computeLexicalOverlap(queryTokens, entry.tokens),
+      computeLexicalOverlap(coreTokens, entry.tokens)
+    );
+    const fuzzyScore = fuzzyScoreByTaskId.get(entry.spec.taskId) || 0;
+
+    const combined = Math.max(
+      neuralSim * 0.65 + Math.max(lexSim, fuzzyScore) * 0.35,
+      detSim * 0.55 + Math.max(lexSim, fuzzyScore) * 0.45,
+      fuzzyScore * 0.92,
+      neuralSim
+    );
+
+    scoredCatalog.push({ entry, score: combined });
+  }
+  scoredCatalog.sort((a, b) => b.score - a.score);
+
+  const topCatalogCandidates: SemanticCatalogCandidate[] = scoredCatalog
+    .slice(0, 12)
+    .filter((s) => s.score >= 0.30)
+    .map((s) => ({
+      taskId: s.entry.spec.taskId,
+      taskTitle: s.entry.spec.taskTitle,
+      category: s.entry.spec.category as VoiceCategory,
+      domainGroup: s.entry.spec.domainGroup,
+      similarity: Number(s.score.toFixed(4)),
+    }));
+
   for (let i = 0; i < exemplars.length; i++) {
     const ex = exemplars[i];
     let neuralSim = 0;
@@ -556,7 +765,10 @@ export async function evaluateSemanticGate(
       neuralSim = cosineSimilarity(queryVector, ex.vector);
     }
     const detSim = exemplarDetScores[i] ?? cosineSimilarity(queryDetVector, ex.deterministicVector);
-    const lexSim = computeLexicalOverlap(queryTokens, ex.tokens);
+    const lexSim = Math.max(
+      computeLexicalOverlap(queryTokens, ex.tokens),
+      computeLexicalOverlap(coreTokens, ex.tokens)
+    );
 
     // Prevent quick-log past-tense habits from hijacking imperative start commands unless closely matched
     if (
@@ -575,9 +787,31 @@ export async function evaluateSemanticGate(
     );
 
     if (combinedScore > bestExemplarScore) {
+      secondExemplarScore = bestExemplarScore;
       bestExemplarScore = combinedScore;
       bestExemplar = ex;
+    } else if (combinedScore > secondExemplarScore) {
+      secondExemplarScore = combinedScore;
     }
+  }
+
+  const topCat = scoredCatalog[0];
+  const secondCatScore = scoredCatalog[1]?.score ?? 0;
+
+  // Prevent generic "Focus Session" timer exemplar from hijacking queries with specific task words (e.g. "start leetcode practice 30m")
+  const coreContentWords = coreTokens.filter(
+    (t) =>
+      !TASK_STOP_WORDS.has(t) &&
+      !/^\d+$/.test(t) &&
+      !['sec', 'second', 'seconds', 'min', 'minute', 'minutes', 'hour', 'hours', 'hr', 'hrs', 'clock', 'countdown'].includes(t)
+  );
+  const isGenericTimerExemplar =
+    bestExemplar &&
+    bestExemplar.domainGroup === 'Timer & Agent Controls' &&
+    bestExemplar.intent === 'TIMER_START' &&
+    coreContentWords.some((w) => !['timer', 'clock', 'countdown', 'focus', 'session'].includes(w));
+  if (isGenericTimerExemplar) {
+    bestExemplarScore *= 0.65;
   }
 
   if (bestExemplar && bestExemplarScore > maxSimilarity) {
@@ -585,10 +819,70 @@ export async function evaluateSemanticGate(
     bestDomain = bestExemplar.domain;
     bestPhrase = bestExemplar.phrase;
   }
+  if (topCat && topCat.score > maxSimilarity) {
+    maxSimilarity = topCat.score;
+    bestDomain = topCat.entry.domain;
+    bestPhrase = topCat.entry.spec.taskTitle;
+  }
 
   let resolvedIntent: VoiceIntentPayload | null = null;
   const autoExecThreshold = bestExemplar?.autoExecMinMatch ?? SEMANTIC_INTENT_THRESHOLD;
-  if (bestExemplar && bestExemplarScore >= autoExecThreshold) {
+
+  // Prefer high-confidence catalog or exemplar resolution (including strong clear-margin catalog hits >= 0.56)
+  if (
+    topCat &&
+    (topCat.score >= (topCat.entry.spec.autoExecMinMatch ?? SEMANTIC_INTENT_THRESHOLD) ||
+      (topCat.score >= 0.56 && topCat.score - secondCatScore >= 0.08)) &&
+    (!bestExemplar || topCat.score >= bestExemplarScore - 0.02)
+  ) {
+    const spec = topCat.entry.spec;
+    const finalMinutes =
+      extracted.durationMinutes !== undefined ? extracted.durationMinutes : spec.durationMinutes;
+    const finalSeconds =
+      extracted.durationSeconds !== undefined
+        ? extracted.durationSeconds
+        : finalMinutes !== undefined
+        ? Math.round(finalMinutes * 60)
+        : undefined;
+
+    let speechFeedback = spec.speechFeedback;
+    if (
+      hasExplicitDuration &&
+      (spec.intent === 'TASK_CREATE' || spec.intent === 'TIMER_START')
+    ) {
+      const durLabel =
+        finalSeconds && finalSeconds < 60
+          ? `${finalSeconds} seconds`
+          : finalMinutes === 1
+          ? '1 minute'
+          : `${finalMinutes} minutes`;
+      speechFeedback = `Starting ${durLabel} ${spec.taskTitle}.`;
+    }
+
+    resolvedIntent = {
+      taskId: spec.taskId,
+      domainGroup: spec.domainGroup,
+      action: spec.intent as any,
+      actionType: spec.actionType,
+      taskName:
+        spec.intent === 'TASK_CREATE' || spec.intent === 'TASK_LOG_QUICK'
+          ? spec.taskTitle
+          : undefined,
+      category: spec.category as VoiceCategory,
+      durationMinutes: finalMinutes,
+      durationSeconds: finalSeconds,
+      coinsAwarded: spec.coinsAwarded,
+      earnedCoins: spec.coinsAwarded,
+      extendMinutes: spec.actionType === 'EXTEND' ? finalMinutes : undefined,
+      intervalMinutes: spec.actionType === 'SET_INTERVAL' ? finalMinutes : undefined,
+      speechFeedback,
+      confidence: Number(Math.min(0.99, Math.max(SEMANTIC_INTENT_THRESHOLD, topCat.score)).toFixed(2)),
+    };
+  } else if (
+    bestExemplar &&
+    (bestExemplarScore >= autoExecThreshold ||
+      (bestExemplarScore >= 0.58 && bestExemplarScore - secondExemplarScore >= 0.10))
+  ) {
     const finalMinutes =
       extracted.durationMinutes !== undefined ? extracted.durationMinutes : bestExemplar.durationMinutes;
     const finalSeconds =
@@ -651,13 +945,15 @@ export async function evaluateSemanticGate(
     }
   }
 
-  if (maxSimilarity < SEMANTIC_GATE_THRESHOLD) {
+  const effectiveFloor = topCatalogCandidates.length > 0 ? 0.50 : SEMANTIC_GATE_THRESHOLD;
+  if (maxSimilarity < effectiveFloor) {
     return {
       passed: false,
       domain: 'OUT_OF_DOMAIN',
       maxSimilarity,
       matchedAnchorPhrase: bestPhrase,
       resolvedIntent: null,
+      topCatalogCandidates,
       backend: clientEmbedder.getBackend(),
     };
   }
@@ -668,6 +964,7 @@ export async function evaluateSemanticGate(
     maxSimilarity,
     matchedAnchorPhrase: bestPhrase,
     resolvedIntent,
+    topCatalogCandidates,
     backend: clientEmbedder.getBackend(),
   };
 }
@@ -687,15 +984,119 @@ export async function searchCommandsAndTasksWithEmbeddingGemma(
   if (!clean) return [];
 
   const isNeuralReady = clientEmbedder.isModelReady();
-  const [exemplars, queryVector] = await Promise.all([
+  const [exemplars, catalogEntries, queryVector] = await Promise.all([
     ensureIntentEmbeddingsInitialized(),
+    ensureCatalogEmbeddingsInitialized(),
     isNeuralReady ? embedText(clean) : Promise.resolve([]),
   ]);
   const queryDetVector = computeDeterministicSemanticVector(clean);
+  const coreQuery = extractTaskQueryFromSpeech(clean) || clean;
+  const coreDetVector =
+    coreQuery !== clean ? computeDeterministicSemanticVector(coreQuery) : queryDetVector;
   const queryTokens = clean.replace(/[^a-z0-9\s]/g, ' ').split(/\s+/).filter(Boolean);
+  const coreTokens = coreQuery.replace(/[^a-z0-9\s]/g, ' ').split(/\s+/).filter(Boolean);
   const extracted = extractVoiceDuration(clean);
 
   const resultsByKey = new Map<string, SemanticSearchMatch>();
+
+  // 0. Score canonical 155-item catalog with fuzzy + deterministic + EmbeddingGemma
+  const fuzzyCatalogHits = findBestCatalogMatches(clean, {
+    tasksOnly: false,
+    limit: 10,
+  });
+  const fuzzyById = new Map<string, number>();
+  for (const h of fuzzyCatalogHits) {
+    fuzzyById.set(h.item.taskId, h.score);
+  }
+  const catalogDetScores = batchCosineSimilarity(
+    coreDetVector,
+    getCatalogDetMatrix(catalogEntries),
+    128
+  );
+
+  if (isNeuralReady && queryVector.length > 0) {
+    const toEmbed = fuzzyCatalogHits
+      .map((h) => catalogEntries.find((c) => c.spec.taskId === h.item.taskId))
+      .filter((c): c is IndexedCatalogEntry => Boolean(c && c.vector.length !== queryVector.length))
+      .slice(0, 8);
+    if (toEmbed.length > 0) {
+      await Promise.all(
+        toEmbed.map(async (entry) => {
+          try {
+            const vec = await embedText(entry.descriptor);
+            if (vec && vec.length > 0) entry.vector = vec;
+          } catch {}
+        })
+      );
+    }
+  }
+
+  for (let i = 0; i < catalogEntries.length; i++) {
+    const entry = catalogEntries[i];
+    const spec = entry.spec;
+    let neuralSim = 0;
+    if (queryVector.length > 0 && queryVector.length === entry.vector.length) {
+      neuralSim = cosineSimilarity(queryVector, entry.vector);
+    }
+    const detSim = catalogDetScores[i] ?? cosineSimilarity(coreDetVector, entry.deterministicVector);
+    const lexSim = Math.max(
+      computeLexicalOverlap(queryTokens, entry.tokens),
+      computeLexicalOverlap(coreTokens, entry.tokens)
+    );
+    const fuzzyScore = fuzzyById.get(spec.taskId) || 0;
+    const similarity = Math.max(
+      neuralSim * 0.65 + Math.max(lexSim, fuzzyScore) * 0.35,
+      detSim * 0.55 + Math.max(lexSim, fuzzyScore) * 0.45,
+      fuzzyScore * 0.92,
+      neuralSim
+    );
+
+    const hudFloor = Math.max(minSimilarity, spec.hudMinMatch ?? minSimilarity);
+    if (similarity < hudFloor) continue;
+
+    const durationMinutes =
+      extracted.durationMinutes !== undefined ? extracted.durationMinutes : spec.durationMinutes;
+    const durationSeconds =
+      extracted.durationSeconds !== undefined
+        ? extracted.durationSeconds
+        : durationMinutes !== undefined
+        ? Math.round(durationMinutes * 60)
+        : undefined;
+
+    const key = `${spec.taskId}:${spec.actionType || spec.intent}`;
+    const existing = resultsByKey.get(key);
+    if (!existing || similarity > existing.similarity) {
+      resultsByKey.set(key, {
+        taskId: spec.taskId,
+        domainGroup: spec.domainGroup,
+        label: `${spec.taskTitle}${durationMinutes ? ` (${durationMinutes}m)` : ''}`,
+        phrase: spec.utterances[0] || spec.taskTitle.toLowerCase(),
+        similarity,
+        hudMinMatch: spec.hudMinMatch,
+        autoExecMinMatch: spec.autoExecMinMatch,
+        domain: entry.domain,
+        intent: {
+          taskId: spec.taskId,
+          domainGroup: spec.domainGroup,
+          action: spec.intent as any,
+          actionType: spec.actionType,
+          taskName:
+            spec.intent === 'TASK_CREATE' || spec.intent === 'TASK_LOG_QUICK'
+              ? spec.taskTitle
+              : undefined,
+          category: spec.category as VoiceCategory,
+          durationMinutes,
+          durationSeconds,
+          coinsAwarded: spec.coinsAwarded,
+          earnedCoins: spec.coinsAwarded,
+          extendMinutes: spec.actionType === 'EXTEND' ? durationMinutes : undefined,
+          intervalMinutes: spec.actionType === 'SET_INTERVAL' ? durationMinutes : undefined,
+          speechFeedback: spec.speechFeedback,
+          confidence: Number(Math.min(0.99, Math.max(0.68, similarity)).toFixed(2)),
+        },
+      });
+    }
+  }
 
   // 1. Score canonical intents (batch-scored via Rust/WASM flat Float32Array when available)
   const exemplarDetScores = batchCosineSimilarity(
@@ -999,11 +1400,13 @@ async function getPillarAnchorVectors(): Promise<PillarAnchorVector[]> {
 export function warmupSemanticGate(): void {
   getDeterministicAnchors();
   getDeterministicIntentExemplars();
+  getDeterministicCatalogEntries();
   getDeterministicPillarVectors();
 
   if (typeof window !== 'undefined') {
     clientEmbedder.preload('low').then(() => {
       enrichAnchorsWithNeuralEmbeddings().catch(() => {});
+      enrichCatalogWithNeuralEmbeddings().catch(() => {});
       enrichExemplarsWithNeuralEmbeddings().catch(() => {});
       enrichPillarsWithNeuralEmbeddings().catch(() => {});
     }).catch(() => {});
