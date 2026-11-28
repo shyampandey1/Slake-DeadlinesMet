@@ -440,16 +440,16 @@ export function SharedRoutinesSection({
   };
 
   return (
-    <Card className={cn('overflow-hidden border-border/70 bg-card/60 backdrop-blur-xl', className)}>
-      <CardHeader className="p-6 border-b border-border/50 bg-gradient-to-r from-purple-500/10 via-emerald-500/5 to-transparent">
+    <Card className={cn('overflow-hidden border-border/70 bg-card/70 backdrop-blur-xl rounded-2xl sm:rounded-3xl shadow-sm', className)}>
+      <CardHeader className="p-5 sm:p-6 border-b border-border/50 bg-gradient-to-r from-primary/10 via-amber-500/5 to-transparent">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
           <div className="space-y-1">
             <CardTitle className="font-headline text-lg sm:text-xl flex items-center gap-2">
-              <Sparkles className="w-5 h-5 text-purple-400" />
-              Shared Routines Marketplace (.dm)
+              <Sparkles className="w-5 h-5 text-primary shrink-0" />
+              Community Routines
             </CardTitle>
             <CardDescription className="text-xs sm:text-sm">
-              Discover portable community routines ranked dynamically by cosine match against your focus schedule.
+              Browse daily schedules shared by other members and find routines that fit your day.
             </CardDescription>
           </div>
 
@@ -465,20 +465,20 @@ export function SharedRoutinesSection({
         </div>
       </CardHeader>
 
-      <CardContent className="p-6">
+      <CardContent className="p-4 sm:p-6">
         {loading && routines.length === 0 ? (
           <div className="py-12 flex flex-col items-center justify-center gap-3 text-muted-foreground">
-            <Loader2 className="w-6 h-6 animate-spin text-purple-400" />
-            <p className="text-xs">Scanning Reformers routine matrix...</p>
+            <Loader2 className="w-6 h-6 animate-spin text-primary" />
+            <p className="text-xs">Loading community routines...</p>
           </div>
         ) : rankedRoutines.length === 0 ? (
           <div className="py-12 text-center space-y-3">
-            <div className="p-3 w-12 h-12 mx-auto rounded-full bg-purple-500/10 border border-purple-500/20 text-purple-400 flex items-center justify-center">
+            <div className="p-3 w-12 h-12 mx-auto rounded-full bg-primary/10 border border-primary/20 text-primary flex items-center justify-center">
               <BookOpen className="w-6 h-6" />
             </div>
-            <p className="text-sm font-semibold">No shared routines match your criteria</p>
+            <p className="text-sm font-semibold">No shared routines found</p>
             <p className="text-xs text-muted-foreground max-w-sm mx-auto">
-              Be the first to share your tuned schedule by clicking "Share with Reformers" on any custom routine!
+              Be the first to share your custom schedule by clicking Share on your active routine.
             </p>
           </div>
         ) : (
@@ -490,35 +490,35 @@ export function SharedRoutinesSection({
               return (
                 <div
                   key={routine.id}
-                  className="p-5 rounded-2xl border border-border/70 bg-background/50 hover:border-purple-500/40 transition-all flex flex-col justify-between gap-4 group hover:shadow-lg hover:shadow-purple-500/5 relative"
+                  className="p-4 sm:p-5 rounded-2xl border border-border/70 bg-background/50 hover:border-primary/40 transition-all flex flex-col justify-between gap-4 group hover:shadow-md relative"
                 >
                   <div className="space-y-3">
                     {/* Header: Title & Similarity Pill */}
                     <div className="flex items-start justify-between gap-2">
                       <div className="min-w-0 pr-1">
                         <div className="flex items-center gap-1.5 flex-wrap">
-                          <h4 className="font-bold text-sm text-foreground group-hover:text-purple-300 transition-colors truncate">
+                          <h4 className="font-bold text-sm text-foreground group-hover:text-primary transition-colors truncate">
                             {routine.profileName}
                           </h4>
                           {isMine && (
-                            <span className="text-[9px] font-mono font-bold px-1.5 py-0.5 rounded-full bg-emerald-500/15 text-emerald-300 border border-emerald-500/30 shrink-0">
-                              Your Routine
+                            <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-emerald-500/15 text-emerald-400 border border-emerald-500/30 shrink-0">
+                              Yours
                             </span>
                           )}
                         </div>
-                        <p className="text-xs text-muted-foreground truncate">
-                          by <span className="font-medium text-foreground/80">{routine.author?.displayName || 'Reformer'}</span>{' '}
-                          • <span className="text-purple-400">{routine.author?.profession || 'General'}</span>
+                        <p className="text-xs text-muted-foreground truncate mt-0.5">
+                          by <span className="font-medium text-foreground/80">{routine.author?.displayName || 'Member'}</span>{' '}
+                          • <span className="text-primary">{routine.author?.profession || 'General'}</span>
                         </p>
                       </div>
 
                       <span
                         className={cn(
-                          'text-[10px] font-mono font-bold px-2.5 py-1 rounded-full border whitespace-nowrap shrink-0',
+                          'text-[10px] font-semibold px-2.5 py-1 rounded-full border whitespace-nowrap shrink-0',
                           matchPercent >= 85
-                            ? 'bg-emerald-500/15 text-emerald-300 border-emerald-500/30'
+                            ? 'bg-emerald-500/15 text-emerald-400 border-emerald-500/30'
                             : matchPercent >= 70
-                            ? 'bg-purple-500/15 text-purple-300 border-purple-500/30'
+                            ? 'bg-primary/15 text-primary border-primary/30'
                             : 'bg-muted text-muted-foreground border-border/50'
                         )}
                       >

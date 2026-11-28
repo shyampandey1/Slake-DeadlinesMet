@@ -446,30 +446,29 @@ function RoutinePageComponent() {
     <>
       <div className="flex flex-col h-screen bg-background text-foreground">
         {/* Sticky Fixed Header */}
-        <header className="fixed top-0 left-0 right-0 w-full bg-background/80 backdrop-blur-md border-b border-border/50 z-10">
-          <div className="w-full flex h-20 items-center justify-between px-4 sm:px-6 md:px-8 lg:px-12">
-            <div className="flex flex-col gap-0.5 min-w-0 pr-2">
-              <h1 className="text-xl sm:text-2xl font-bold font-headline text-foreground/90 truncate">
+        <header className="fixed top-0 left-0 right-0 w-full bg-background/85 backdrop-blur-md border-b border-border/50 z-10">
+          <div className="w-full max-w-5xl mx-auto flex h-16 sm:h-20 items-center justify-between px-4 sm:px-6 lg:px-8 gap-3">
+            <div className="flex flex-col gap-0.5 min-w-0">
+              <h1 className="text-lg sm:text-2xl font-bold font-headline text-foreground tracking-tight truncate">
                 Daily Routine
               </h1>
               <p className="text-xs sm:text-sm text-muted-foreground truncate">
-                8-Section Circadian Architecture &amp; Reformers MOVERS Engine
+                Your daily schedule, focus blocks &amp; habits
               </p>
             </div>
 
-            <div className="flex items-center gap-2 sm:gap-2.5 shrink-0">
-              {/* Prominent 'Tune My Schedule' Button */}
+            <div className="flex items-center gap-2 shrink-0">
               <Button
                 size="sm"
                 onClick={() => {
                   setTunerProfileToEdit(null);
                   setIsTunerModalOpen(true);
                 }}
-                className="bg-gradient-to-r from-amber-500 to-orange-500 hover:from-amber-600 hover:to-orange-600 text-primary-foreground font-extrabold text-xs sm:text-sm shadow-lg shadow-primary/20 rounded-xl gap-1.5 h-10 px-3.5 sm:px-4 shrink-0"
+                className="bg-gradient-to-r from-amber-500 to-orange-500 hover:from-amber-600 hover:to-orange-600 text-primary-foreground font-bold text-xs sm:text-sm shadow-md shadow-primary/20 rounded-xl gap-1.5 h-9 sm:h-10 px-3 sm:px-4 shrink-0"
               >
-                <SlidersHorizontal className="w-4 h-4" />
-                <span className="hidden sm:inline">Tune My Schedule</span>
-                <span className="sm:hidden font-bold">Tune</span>
+                <Plus className="w-4 h-4" />
+                <span className="hidden sm:inline">New Schedule</span>
+                <span className="sm:hidden">New</span>
               </Button>
 
               <HamburgerMenu />
@@ -478,183 +477,148 @@ function RoutinePageComponent() {
         </header>
 
         {/* Main Content Area */}
-        <main className="flex-1 overflow-y-auto overflow-x-hidden pt-24 pb-20 min-w-0">
-          <div className="w-full max-w-full px-4 sm:px-6 md:px-8 lg:px-12 py-6 space-y-8 min-w-0 overflow-x-hidden">
+        <main className="flex-1 overflow-y-auto overflow-x-hidden pt-20 sm:pt-24 pb-24 min-w-0">
+          <div className="w-full max-w-5xl mx-auto px-4 sm:px-6 lg:px-8 py-4 sm:py-6 space-y-6 sm:space-y-8 min-w-0 overflow-x-hidden">
             
-            {/* Routine Profile Switcher & Fast Actions Bar */}
-            <Card className="border-border/60 bg-gradient-to-br from-card/90 via-card/50 to-background/80 backdrop-blur-xl shadow-sm rounded-2xl sm:rounded-3xl overflow-hidden">
-              <CardContent className="p-4 sm:p-5 space-y-4">
-                {/* Header Row: Title + Active Status + Primary Tweak Button */}
-                <div className="flex items-center justify-between gap-3">
-                  <div className="flex items-center gap-2.5 min-w-0">
-                    <div className="p-2 rounded-xl bg-primary/10 text-primary border border-primary/20 shrink-0">
-                      <Layers className="w-4 h-4 sm:w-5 sm:h-5" />
+            {/* Routine Profile Switcher & Fast Actions Card */}
+            <Card className="border-border/70 bg-gradient-to-br from-card via-card/90 to-background backdrop-blur-xl shadow-md rounded-2xl sm:rounded-3xl overflow-hidden">
+              <CardContent className="p-4 sm:p-6 space-y-4">
+                {/* Header Row: Clean Label + Single-line Status Pill + Edit Action */}
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-2.5 min-w-0 flex-wrap">
+                    <div className="w-8 h-8 rounded-xl bg-primary/15 text-primary border border-primary/25 flex items-center justify-center shrink-0">
+                      <Layers className="w-4 h-4" />
                     </div>
-                    <div className="min-w-0">
-                      <div className="flex items-center gap-2">
-                        <span className="text-[11px] font-semibold text-muted-foreground uppercase tracking-wider">
-                          Active Schedule
+                    <span className="text-xs font-bold text-muted-foreground uppercase tracking-wider whitespace-nowrap">
+                      Active Routine
+                    </span>
+                    {activeCustomProfile ? (
+                      <div className="flex items-center gap-1.5">
+                        <span className="text-[11px] font-semibold px-2.5 py-0.5 rounded-full bg-primary/15 text-primary border border-primary/25 whitespace-nowrap">
+                          Custom
                         </span>
-                        {activeCustomProfile ? (
-                          <span className="text-[10px] font-mono font-bold px-2 py-0.5 rounded-full bg-primary/20 text-primary border border-primary/30 flex items-center gap-1">
-                            {activeCustomProfile.isShared && <span>🌐 Live •</span>}
-                            Tuned Profile
-                          </span>
-                        ) : (
-                          <span className="text-[10px] font-mono font-bold px-2 py-0.5 rounded-full bg-amber-500/15 text-amber-500 border border-amber-500/30">
-                            Default Template
+                        {activeCustomProfile.isShared && (
+                          <span className="text-[11px] font-semibold px-2.5 py-0.5 rounded-full bg-emerald-500/15 text-emerald-400 border border-emerald-500/25 flex items-center gap-1.5 whitespace-nowrap">
+                            <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 shrink-0" />
+                            Shared
                           </span>
                         )}
                       </div>
-                    </div>
+                    ) : (
+                      <span className="text-[11px] font-semibold px-2.5 py-0.5 rounded-full bg-muted text-muted-foreground border border-border whitespace-nowrap">
+                        Preset
+                      </span>
+                    )}
                   </div>
 
                   <Button
                     size="sm"
+                    variant="outline"
                     onClick={() => {
                       setTunerProfileToEdit(activeCustomProfile || null);
                       setIsTunerModalOpen(true);
                     }}
-                    className="h-8 sm:h-9 px-3 text-xs font-bold rounded-xl bg-primary/15 text-primary hover:bg-primary/25 border border-primary/35 shrink-0 gap-1.5 shadow-sm"
+                    className="h-8 sm:h-9 px-3 text-xs font-bold rounded-xl border-primary/35 bg-primary/10 text-primary hover:bg-primary/20 shrink-0 gap-1.5"
                   >
-                    <SlidersHorizontal className="w-3.5 h-3.5 text-primary" />
-                    <span>{activeCustomProfile ? 'Tweak' : 'Tune'}</span>
+                    <SlidersHorizontal className="w-3.5 h-3.5" />
+                    <span>{activeCustomProfile ? 'Edit Plan' : 'Customize'}</span>
                   </Button>
                 </div>
 
-                {/* Main Selector & Unified Action Row */}
-                <div className="flex items-center gap-2">
-                  <DropdownMenu>
-                    <DropdownMenuTrigger asChild>
-                      <Button
-                        variant="outline"
-                        className="flex-1 min-w-0 h-10 text-xs sm:text-sm font-bold justify-between rounded-xl border-border/80 bg-background/60 hover:border-primary/50 px-3"
-                      >
-                        <span className="truncate">
-                          {activeCustomProfile
-                            ? activeCustomProfile.name
-                            : `Default (${profile || 'Standard'})`}
-                        </span>
-                        <ChevronDown className="w-4 h-4 text-muted-foreground shrink-0 ml-1.5" />
-                      </Button>
-                    </DropdownMenuTrigger>
-                    <DropdownMenuContent align="start" className="w-64 rounded-2xl p-2 z-50">
-                      <DropdownMenuLabel className="text-xs text-muted-foreground">
-                        Standard Templates
-                      </DropdownMenuLabel>
-                      <DropdownMenuItem
-                        onClick={() => setActiveProfile(null)}
-                        className="rounded-xl flex items-center justify-between text-xs py-2 cursor-pointer"
-                      >
-                        <span>Default ({profile || 'General'})</span>
-                        {!activeCustomProfile && <Check className="w-4 h-4 text-primary" />}
-                      </DropdownMenuItem>
-
-                      {customProfiles.length > 0 && (
-                        <>
-                          <DropdownMenuSeparator />
-                          <DropdownMenuLabel className="text-xs text-muted-foreground">
-                            Custom Tuned Profiles
-                          </DropdownMenuLabel>
-                          {customProfiles.map((cp) => (
-                            <DropdownMenuItem
-                              key={cp.id}
-                              onClick={() => setActiveProfile(cp.id)}
-                              className="rounded-xl flex items-center justify-between text-xs py-2 cursor-pointer"
-                            >
-                              <span className="truncate">{cp.name}</span>
-                              {activeProfileId === cp.id && (
-                                <Check className="w-4 h-4 text-primary" />
-                              )}
-                            </DropdownMenuItem>
-                          ))}
-                        </>
-                      )}
-
-                      <DropdownMenuSeparator />
-                      <DropdownMenuItem
-                        onClick={() => {
-                          setTunerProfileToEdit(null);
-                          setIsTunerModalOpen(true);
-                        }}
-                        className="rounded-xl text-xs py-2 text-primary cursor-pointer gap-2 font-bold"
-                      >
-                        <SlidersHorizontal className="w-3.5 h-3.5" /> + Tune New Schedule
-                      </DropdownMenuItem>
-                      <DropdownMenuItem
-                        onClick={() => setIsImportDropzoneOpen((prev) => !prev)}
-                        className="rounded-xl text-xs py-2 text-amber-500 cursor-pointer gap-2"
-                      >
-                        <Upload className="w-3.5 h-3.5" /> Import .dm Routine
-                      </DropdownMenuItem>
-                    </DropdownMenuContent>
-                  </DropdownMenu>
-
-                  {/* Clean Action Icons Strip */}
-                  <div className="flex items-center gap-1.5 shrink-0">
-                    {activeCustomProfile && (
-                      <>
+                {/* Main Selector + Quick Options Row */}
+                <div className="flex flex-col sm:flex-row sm:items-center gap-2.5">
+                  <div className="flex items-center gap-2 flex-1 min-w-0">
+                    <DropdownMenu>
+                      <DropdownMenuTrigger asChild>
                         <Button
                           variant="outline"
-                          size="sm"
-                          disabled={isPublishingRoutine}
-                          onClick={handleShareActiveRoutine}
-                          className="h-10 w-10 p-0 rounded-xl border-border/80 hover:border-primary/50 hover:bg-primary/10 text-primary shrink-0"
-                          title="Publish routine to community"
+                          className="flex-1 min-w-0 h-11 text-sm font-bold justify-between rounded-xl border-border bg-background/70 hover:border-primary/50 px-3.5"
                         >
-                          {isPublishingRoutine ? (
-                            <Loader2 className="w-4 h-4 animate-spin" />
-                          ) : (
-                            <Share2 className="w-4 h-4" />
-                          )}
+                          <span className="truncate">
+                            {activeCustomProfile
+                              ? activeCustomProfile.name
+                              : `Default (${profile || 'Standard'})`}
+                          </span>
+                          <ChevronDown className="w-4 h-4 text-muted-foreground shrink-0 ml-2" />
                         </Button>
-
-                        <Button
-                          variant="outline"
-                          size="sm"
-                          onClick={handleExportActiveRoutine}
-                          className="h-10 w-10 p-0 rounded-xl border-border/80 hover:border-primary/50 hover:bg-primary/10 text-primary shrink-0"
-                          title="Download .dm container to device"
+                      </DropdownMenuTrigger>
+                      <DropdownMenuContent align="start" className="w-64 rounded-2xl p-2 z-50">
+                        <DropdownMenuLabel className="text-xs text-muted-foreground">
+                          Standard Templates
+                        </DropdownMenuLabel>
+                        <DropdownMenuItem
+                          onClick={() => setActiveProfile(null)}
+                          className="rounded-xl flex items-center justify-between text-xs py-2 cursor-pointer"
                         >
-                          <Download className="w-4 h-4" />
-                        </Button>
-                      </>
-                    )}
+                          <span>Default ({profile || 'General'})</span>
+                          {!activeCustomProfile && <Check className="w-4 h-4 text-primary" />}
+                        </DropdownMenuItem>
 
-                    <Button
-                      variant="outline"
-                      size="sm"
-                      onClick={() => setIsImportDropzoneOpen((prev) => !prev)}
-                      className="h-10 w-10 p-0 rounded-xl border-border/80 hover:border-primary/50 hover:bg-primary/10 text-primary shrink-0"
-                      title="Import a .dm routine file"
-                    >
-                      <Upload className="w-4 h-4" />
-                    </Button>
+                        {customProfiles.length > 0 && (
+                          <>
+                            <DropdownMenuSeparator />
+                            <DropdownMenuLabel className="text-xs text-muted-foreground">
+                              Saved Routines
+                            </DropdownMenuLabel>
+                            {customProfiles.map((cp) => (
+                              <DropdownMenuItem
+                                key={cp.id}
+                                onClick={() => setActiveProfile(cp.id)}
+                                className="rounded-xl flex items-center justify-between text-xs py-2 cursor-pointer"
+                              >
+                                <span className="truncate">{cp.name}</span>
+                                {activeProfileId === cp.id && (
+                                  <Check className="w-4 h-4 text-primary" />
+                                )}
+                              </DropdownMenuItem>
+                            ))}
+                          </>
+                        )}
+
+                        <DropdownMenuSeparator />
+                        <DropdownMenuItem
+                          onClick={() => {
+                            setTunerProfileToEdit(null);
+                            setIsTunerModalOpen(true);
+                          }}
+                          className="rounded-xl text-xs py-2 text-primary cursor-pointer gap-2 font-bold"
+                        >
+                          <Plus className="w-3.5 h-3.5" /> Create New Schedule
+                        </DropdownMenuItem>
+                        <DropdownMenuItem
+                          onClick={() => setIsImportDropzoneOpen((prev) => !prev)}
+                          className="rounded-xl text-xs py-2 text-amber-500 cursor-pointer gap-2"
+                        >
+                          <Upload className="w-3.5 h-3.5" /> Import Routine File
+                        </DropdownMenuItem>
+                      </DropdownMenuContent>
+                    </DropdownMenu>
 
                     {activeCustomProfile && (
                       <DropdownMenu>
                         <DropdownMenuTrigger asChild>
                           <Button
                             variant="outline"
-                            size="sm"
-                            className="h-10 w-10 p-0 rounded-xl border-border/80 hover:bg-muted/60 shrink-0"
+                            size="icon"
+                            className="h-11 w-11 rounded-xl border-border bg-background/70 hover:bg-muted/60 shrink-0"
                             title="More profile options"
+                            aria-label="More profile options"
                           >
                             <MoreVertical className="w-4 h-4 text-muted-foreground" />
                           </Button>
                         </DropdownMenuTrigger>
                         <DropdownMenuContent align="end" className="w-48 rounded-2xl p-1.5 z-50">
                           <DropdownMenuItem onClick={openRenameDialog} className="rounded-xl text-xs py-2 gap-2 cursor-pointer">
-                            <Edit2 className="w-3.5 h-3.5 text-muted-foreground" /> Rename Profile
+                            <Edit2 className="w-3.5 h-3.5 text-muted-foreground" /> Rename Routine
                           </DropdownMenuItem>
                           <DropdownMenuItem onClick={() => duplicateCustomProfile(activeCustomProfile.id)} className="rounded-xl text-xs py-2 gap-2 cursor-pointer">
-                            <Copy className="w-3.5 h-3.5 text-muted-foreground" /> Duplicate Profile
+                            <Copy className="w-3.5 h-3.5 text-muted-foreground" /> Duplicate Routine
                           </DropdownMenuItem>
                           <DropdownMenuSeparator />
                           <AlertDialog>
                             <AlertDialogTrigger asChild>
                               <div className="rounded-xl text-xs py-2 px-2 text-destructive hover:bg-destructive/10 flex items-center gap-2 cursor-pointer">
-                                <Trash2 className="w-3.5 h-3.5" /> Delete Profile
+                                <Trash2 className="w-3.5 h-3.5" /> Delete Routine
                               </div>
                             </AlertDialogTrigger>
                             <AlertDialogContent className="rounded-2xl">
@@ -679,22 +643,82 @@ function RoutinePageComponent() {
                       </DropdownMenu>
                     )}
                   </div>
+
+                  {/* Clean Labeled Action Pills */}
+                  <div className="grid grid-cols-3 sm:flex items-center gap-2 shrink-0">
+                    {activeCustomProfile && (
+                      <>
+                        <Button
+                          variant="outline"
+                          size="sm"
+                          disabled={isPublishingRoutine}
+                          onClick={handleShareActiveRoutine}
+                          className="h-9 sm:h-11 px-3 rounded-xl border-border/80 bg-background/50 hover:border-primary/50 hover:bg-primary/10 text-foreground hover:text-primary text-xs font-semibold gap-1.5"
+                          title="Share routine with the community"
+                        >
+                          {isPublishingRoutine ? (
+                            <Loader2 className="w-3.5 h-3.5 animate-spin text-primary shrink-0" />
+                          ) : (
+                            <Share2 className="w-3.5 h-3.5 text-primary shrink-0" />
+                          )}
+                          <span>Share</span>
+                        </Button>
+
+                        <Button
+                          variant="outline"
+                          size="sm"
+                          onClick={handleExportActiveRoutine}
+                          className="h-9 sm:h-11 px-3 rounded-xl border-border/80 bg-background/50 hover:border-primary/50 hover:bg-primary/10 text-foreground hover:text-primary text-xs font-semibold gap-1.5"
+                          title="Save routine file to device"
+                        >
+                          <Download className="w-3.5 h-3.5 text-primary shrink-0" />
+                          <span>Export</span>
+                        </Button>
+                      </>
+                    )}
+
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      onClick={() => setIsImportDropzoneOpen((prev) => !prev)}
+                      className={cn(
+                        "h-9 sm:h-11 px-3 rounded-xl border-border/80 bg-background/50 hover:border-primary/50 hover:bg-primary/10 text-foreground hover:text-primary text-xs font-semibold gap-1.5",
+                        !activeCustomProfile && "col-span-3 sm:col-span-1"
+                      )}
+                      title="Import a routine file"
+                    >
+                      <Upload className="w-3.5 h-3.5 text-primary shrink-0" />
+                      <span>Import</span>
+                    </Button>
+                  </div>
                 </div>
 
-                {/* Circadian Anchors Pill Bar (Clean 12h display) */}
+                {/* Clean 3-Column Schedule Summary */}
                 {activeCustomProfile && (
-                  <div className="flex items-center gap-2 pt-3 border-t border-border/40 text-xs flex-wrap">
-                    <div className="flex items-center gap-1.5 px-3 py-1 rounded-xl bg-amber-500/10 text-amber-300 border border-amber-500/20 font-medium">
-                      <Sun className="w-3.5 h-3.5 text-amber-400 shrink-0" />
-                      <span>Wake: <strong className="font-mono font-bold">{formatTo12h(activeCustomProfile.tuningAnswers.wakeUpTime)}</strong></span>
+                  <div className="grid grid-cols-3 gap-2 pt-3 border-t border-border/40">
+                    <div className="flex flex-col items-center justify-center text-center px-2 py-2.5 rounded-xl bg-amber-500/10 border border-amber-500/20">
+                      <span className="text-[10px] uppercase tracking-wider text-amber-400/90 font-bold flex items-center gap-1">
+                        <Sun className="w-3 h-3 shrink-0" /> Wake Up
+                      </span>
+                      <span className="text-xs sm:text-sm font-bold text-foreground mt-0.5 tabular-nums whitespace-nowrap">
+                        {formatTo12h(activeCustomProfile.tuningAnswers.wakeUpTime)}
+                      </span>
                     </div>
-                    <div className="flex items-center gap-1.5 px-3 py-1 rounded-xl bg-indigo-500/10 text-indigo-300 border border-indigo-500/20 font-medium">
-                      <Moon className="w-3.5 h-3.5 text-indigo-400 shrink-0" />
-                      <span>Sleep: <strong className="font-mono font-bold">{formatTo12h(activeCustomProfile.tuningAnswers.sleepTime)}</strong></span>
+                    <div className="flex flex-col items-center justify-center text-center px-2 py-2.5 rounded-xl bg-indigo-500/10 border border-indigo-500/20">
+                      <span className="text-[10px] uppercase tracking-wider text-indigo-400/90 font-bold flex items-center gap-1">
+                        <Moon className="w-3 h-3 shrink-0" /> Bedtime
+                      </span>
+                      <span className="text-xs sm:text-sm font-bold text-foreground mt-0.5 tabular-nums whitespace-nowrap">
+                        {formatTo12h(activeCustomProfile.tuningAnswers.sleepTime)}
+                      </span>
                     </div>
-                    <div className="flex items-center gap-1.5 px-3 py-1 rounded-xl bg-muted/60 text-muted-foreground font-medium border border-border/50">
-                      <Clock className="w-3.5 h-3.5 shrink-0" />
-                      <span>{activeCustomProfile.tasks?.length || 0} Chronological Blocks</span>
+                    <div className="flex flex-col items-center justify-center text-center px-2 py-2.5 rounded-xl bg-muted/50 border border-border/60">
+                      <span className="text-[10px] uppercase tracking-wider text-muted-foreground font-bold flex items-center gap-1">
+                        <Clock className="w-3 h-3 shrink-0" /> Tasks
+                      </span>
+                      <span className="text-xs sm:text-sm font-bold text-foreground mt-0.5 tabular-nums whitespace-nowrap">
+                        {activeCustomProfile.tasks?.length || 0} blocks
+                      </span>
                     </div>
                   </div>
                 )}
@@ -776,13 +800,13 @@ function RoutinePageComponent() {
                   </CardContent>
                 </Card>
 
-                <Card className="border-primary/30 bg-primary/5">
+                <Card className="border-primary/30 bg-primary/5 rounded-2xl">
                   <CardHeader>
                     <CardTitle className="font-headline text-lg flex items-center gap-2">
                       <Sparkles className="w-5 h-5 text-primary" />
-                      18-Profession Universal MOVERS Wrapper
+                      Daily Rhythm Style
                     </CardTitle>
-                    <CardDescription>Select your energy synchronization template for {profile || "your routine"}.</CardDescription>
+                    <CardDescription>Choose when you want your core wellness and recovery habits for {profile || "your routine"}.</CardDescription>
                   </CardHeader>
                   <CardContent className="grid grid-cols-1 md:grid-cols-2 gap-4 w-full min-w-0">
                     <Button 
@@ -827,20 +851,30 @@ function RoutinePageComponent() {
             )}
 
             {/* Routine Tasks Accordion Section */}
-            <div ref={routineRef} className="pt-2 scroll-mt-24 min-w-0">
-              <div className="flex flex-col sm:flex-row justify-between sm:items-center gap-3 mb-5">
+            <div ref={routineRef} className="pt-1 scroll-mt-24 min-w-0">
+              <div className="flex flex-col sm:flex-row justify-between sm:items-center gap-3 mb-4 sm:mb-5">
                 <div>
-                  <h2 className="text-xl sm:text-2xl font-bold font-headline">
-                    {activeCustomProfile ? 'Schedule Blocks' : `${profile || 'Profession'} Routine`}
+                  <h2 className="text-lg sm:text-xl font-bold font-headline">
+                    {activeCustomProfile ? 'Daily Time Blocks' : `${profile || 'Profession'} Routine`}
                   </h2>
-                  <p className="text-xs text-muted-foreground">
+                  <p className="text-xs text-muted-foreground mt-0.5">
                     {activeCustomProfile
-                      ? '8 circadian non-overlapping sections (max 6 tasks each) engineered for peak focus and recovery.'
-                      : 'Preset habit sprints configured for your current focus mode.'}
+                      ? 'Your schedule organized into clear time blocks from morning to night.'
+                      : 'Preset habits and focus blocks tailored to your day.'}
                   </p>
                 </div>
 
-                {!activeCustomProfile && (
+                {activeCustomProfile ? (
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    onClick={() => handleOpenDialog(undefined, categoriesWithColors[0]?.name, true)}
+                    className="border-primary/35 text-primary hover:bg-primary/10 rounded-xl gap-1.5 self-start sm:self-auto"
+                  >
+                    <Plus className="w-4 h-4" />
+                    Add From Library
+                  </Button>
+                ) : (
                   <div className="flex items-center gap-2 flex-wrap">
                     <AlertDialog>
                       <AlertDialogTrigger asChild>
@@ -913,18 +947,23 @@ function RoutinePageComponent() {
                     const timeRange = categoryTimeRanges[category];
                     return (
                       <AccordionItem value={category} key={category} className="border-none">
-                        <Card className="overflow-hidden border-border/60">
-                          <AccordionTrigger className={cn("p-4 border-b", color)}>
-                            <div className="flex flex-col items-start text-left">
-                              <h3 className="font-headline text-lg">{category}</h3>
-                              {timeRange && (
-                                <p className="text-xs text-inherit opacity-80">
-                                  {format(timeRange.start, 'p')} - {format(timeRange.end, 'p')}
-                                </p>
-                              )}
+                        <Card className="overflow-hidden border-border/70 rounded-2xl shadow-sm bg-card/70">
+                          <AccordionTrigger className={cn("px-4 py-3.5 border-b hover:no-underline", color)}>
+                            <div className="flex items-center justify-between gap-3 w-full pr-2 min-w-0">
+                              <div className="flex flex-col items-start text-left min-w-0">
+                                <h3 className="font-headline text-base sm:text-lg font-bold leading-snug truncate max-w-full">{category}</h3>
+                                {timeRange && (
+                                  <p className="text-[11px] sm:text-xs text-inherit opacity-80 font-medium mt-0.5">
+                                    {format(timeRange.start, 'p')} – {format(timeRange.end, 'p')}
+                                  </p>
+                                )}
+                              </div>
+                              <span className="text-[10px] sm:text-xs font-semibold px-2 py-0.5 rounded-full bg-black/20 text-inherit whitespace-nowrap shrink-0">
+                                {tasks.length} {tasks.length === 1 ? 'task' : 'tasks'}
+                              </span>
                             </div>
                           </AccordionTrigger>
-                          <AccordionContent className="p-4">
+                          <AccordionContent className="p-3 sm:p-4">
                             <div className="space-y-2">
                               {tasks.map((task, index) => (
                                 <AlertDialog key={task.id || `${task.name}-${index}`}>
@@ -934,14 +973,16 @@ function RoutinePageComponent() {
                                         variant="outline"
                                         title={task.name}
                                         aria-label={`Edit task ${task.name}, duration ${task.duration} minutes`}
-                                        className="w-full justify-between items-center gap-3 min-h-[44px] h-auto py-2.5 px-3.5 rounded-2xl border-border/70 hover:border-primary/50 bg-card/60 transition-all text-left"
+                                        className="w-full justify-between items-center gap-3 min-h-[48px] h-auto py-2.5 px-3 sm:px-3.5 rounded-xl border-border/60 hover:border-primary/50 bg-background/40 hover:bg-muted/40 transition-all text-left group"
                                         onClick={() => handleOpenDialog(task, category)}
                                       >
-                                        <div className="flex items-center gap-2.5 min-w-0 flex-1 py-0.5">
-                                          <Icon name={task.icon} className="h-4 w-4 text-muted-foreground shrink-0" />
-                                          <p className="font-medium text-xs sm:text-sm text-foreground line-clamp-2 break-words leading-tight sm:leading-snug text-left flex-1 min-w-0">{task.name}</p>
+                                        <div className="flex items-center gap-3 min-w-0 flex-1">
+                                          <div className="w-8 h-8 rounded-lg bg-muted/70 border border-border/50 flex items-center justify-center shrink-0 group-hover:border-primary/30 transition-colors">
+                                            <Icon name={task.icon} className="h-4 w-4 text-muted-foreground group-hover:text-primary transition-colors" />
+                                          </div>
+                                          <p className="font-semibold text-xs sm:text-sm text-foreground line-clamp-2 break-words leading-snug text-left flex-1 min-w-0">{task.name}</p>
                                         </div>
-                                        <span className="text-xs font-semibold text-muted-foreground whitespace-nowrap shrink-0 ml-2 self-center">{task.duration} min</span>
+                                        <span className="text-[11px] font-semibold px-2.5 py-1 rounded-lg bg-muted/60 text-muted-foreground border border-border/40 whitespace-nowrap shrink-0">{task.duration} min</span>
                                       </Button>
 
                                     </ContextMenuTrigger>
