@@ -318,6 +318,13 @@ function ReformersPageContent() {
     }, [user?.uid]);
 
     const isEnrolled = profileData?.isReformersEnrolled || false;
+    const reformersStatus = profileData?.reformersStatus || null;
+    const isAdmin =
+        (typeof profileData?.displayName === "string" && profileData.displayName.toLowerCase() === "shyam pandey") ||
+        (typeof profileData?.email === "string" && profileData.email.toLowerCase() === "shyamp028@gmail.com") ||
+        (typeof user?.email === "string" && user.email.toLowerCase() === "shyamp028@gmail.com") ||
+        Boolean(profileData?.isReformersAdmin);
+    const canViewLeague = Boolean(isEnrolled || reformersStatus === 'approved' || isAdmin);
     const [enrolling, setEnrolling] = useState(false);
     const [socialModalOpen, setSocialModalOpen] = useState(false);
     const [selectedUser, setSelectedUser] = useState<any>(null);
@@ -348,6 +355,10 @@ function ReformersPageContent() {
 
     const [liveMembers, setLiveMembers] = useState<{
         id: string;
+        docId?: string;
+        userId?: string;
+        email?: string;
+        isMe?: boolean;
         name: string;
         location: string;
         status: string;
@@ -369,7 +380,20 @@ function ReformersPageContent() {
         isReformersAdmin: boolean;
         pendingCoWorkerId?: string;
         activeSession?: any;
-    }[]>([]);
+    }[]>(() => {
+        if (typeof window === 'undefined') return [];
+        try {
+            const raw = localStorage.getItem('reformers_live_members_v1');
+            if (raw) {
+                const parsed = JSON.parse(raw);
+                if (Array.isArray(parsed)) return parsed;
+            }
+        } catch {}
+        return [];
+    });
+    const [membersLoading, setMembersLoading] = useState(true);
+    const [membersSyncNonce, setMembersSyncNonce] = useState(0);
+    const syncedTelemetryUidsRef = useRef<Set<string>>(new Set());
 
     const [referralModalOpen, setReferralModalOpen] = useState(false);
     const [copied, setCopied] = useState(false);
@@ -624,84 +648,186 @@ function ReformersPageContent() {
         }
     }, [location, profileData?.region, updateUserProfileData]);
 
-    // Massive snapshot query (Pulling all users who exist in the system to auto-populate friends)
+    // Leaderboard snapshot & resilient fallback query (all enrolled/approved reformers)
     useEffect(() => {
-        if (!isEnrolled) return;
+        if (!canViewLeague) return;
+        let cancelled = false;
+        let unsubscribeFallback: (() => void) | null = null;
 
-        // Note: We scan all users to populate friends automatically
-        const q = query(collection(db, "users"), limit(50));
-        const unsubscribe = onSnapshot(q, (snapshot) => {
+        const parseSnapshotDocs = (snapshot: any) => {
+            const safeStr = (val: unknown, fallback = "") =>
+                typeof val === "string" ? val : fallback;
+            const formatRegion = (regionVal: unknown) => {
+                const region = safeStr(regionVal).trim();
+                if (!region) return "Global";
+                return region.includes("/")
+                    ? region.split("/").reverse()[0].replace(/_/g, " ")
+                    : region;
+            };
+            const parseAgeDays = (data: any) => {
+                if (data?.appAge !== undefined && !isNaN(Number(data.appAge))) {
+                    return Math.max(0, Number(data.appAge));
+                }
+                if (data?.createdAt) {
+                    const raw = typeof data.createdAt?.toDate === "function"
+                        ? data.createdAt.toDate()
+                        : new Date(data.createdAt);
+                    const ms = raw instanceof Date ? raw.getTime() : NaN;
+                    if (!isNaN(ms)) return Math.max(0, Math.floor((Date.now() - ms) / 86400000));
+                }
+                return 0;
+            };
+
             const members: any[] = [];
-            snapshot.forEach(doc => {
-                const data = doc.data() as UserProfile;
-                const uid = data.userId || doc.id;
-                const docId = doc.id;
-                const dataEmail = (data.email || (data as any).userEmail || '').toLowerCase().trim();
-                const myEmail = (user?.email || profileData?.email || '').toLowerCase().trim();
-                const myName = (profileData?.displayName || user?.displayName || '').toLowerCase().trim();
-                const dataName = (data.displayName || '').toLowerCase().trim();
+            const myEmail = safeStr(user?.email || profileData?.email).toLowerCase().trim();
+            const myName = safeStr(profileData?.displayName || user?.displayName).toLowerCase().trim();
 
-                const isMe = Boolean(
-                    (user?.uid && (uid === user.uid || docId === user.uid)) ||
-                    (profileData?.userId && (uid === profileData.userId || docId === profileData.userId)) ||
-                    (myEmail && dataEmail && myEmail === dataEmail) ||
-                    (myName && dataName && myName === dataName)
-                );
+            snapshot.forEach((docSnap: any) => {
+                try {
+                    const data = docSnap.data() as UserProfile;
+                    const uid = safeStr(data?.userId) || docSnap.id;
+                    const docId = docSnap.id;
+                    const dataEmail = safeStr(data?.email || (data as any)?.userEmail).toLowerCase().trim();
+                    const dataName = safeStr(data?.displayName).toLowerCase().trim();
 
-                members.push({
-                    id: uid,
-                    docId,
-                    userId: data.userId || uid,
-                    email: dataEmail,
-                    isMe,
-                    name: data.displayName || "Anonymous Reformer",
-                    location: data.region?.includes('/') ? data.region.split('/').reverse()[0].replace('_', ' ') : (data.region || "Global"),
-                    status: data.currentTaskStatus || "Idle",
-                    online: !!data.isOnline,
-                    avatar: data.displayPicture || `https://api.dicebear.com/9.x/fun-emoji/svg?seed=${uid}`,
-                    streak: data.streak?.currentStreak || 0,
-                    profession: data.profile || "General",
-                    isPrivate: !!data.isPrivateProfile,
-                    bio: data.bio || "Building disciplined habits.",
-                    gender: data.gender || "Prefer not to share",
-                    permissions: data.googleSyncPermissions || {},
-                    socialUrls: data.socialUrls || {},
-                    coins: Math.max(
-                        Number((data as any).slakeCoins) || 0,
-                        Number(data.slakeCredits) || 0,
-                        Number(data.coins) || 0,
-                        Number((data as any).slakeBalance) || 0
-                    ),
-                    appAge: (() => {
-                        if (data.appAge !== undefined && !isNaN(Number(data.appAge))) return Number(data.appAge);
-                        if (data.createdAt) {
-                            const d = new Date(data.createdAt).getTime();
-                            if (!isNaN(d)) return Math.max(0, Math.floor((new Date().getTime() - d) / 86400000));
-                        }
-                        return 0;
-                    })(),
-                    totalTasks: data.totalTasks || 0,
-                    totalWaterGlasses: data.totalWaterGlasses || 0,
-                    isEnrolled: data.isReformersEnrolled || false,
-                    reformersStatus: data.reformersStatus || null,
-                    isReformersAdmin: data.isReformersAdmin || false,
-                    pendingCoWorkerId: data.pendingCoWorkerId,
-                    activeSession: data.activeSession
-                });
+                    const isMe = Boolean(
+                        (user?.uid && (uid === user.uid || docId === user.uid)) ||
+                        (profileData?.userId && (uid === profileData.userId || docId === profileData.userId)) ||
+                        (myEmail && dataEmail && myEmail === dataEmail) ||
+                        (myName && dataName && myName === dataName)
+                    );
+
+                    members.push({
+                        id: uid,
+                        docId,
+                        userId: safeStr(data?.userId) || uid,
+                        email: dataEmail,
+                        isMe,
+                        name: safeStr(data?.displayName) || "Anonymous Reformer",
+                        location: formatRegion(data?.region),
+                        status: safeStr(data?.currentTaskStatus) || "Idle",
+                        online: Boolean(data?.isOnline),
+                        avatar: safeStr(data?.displayPicture) || `https://api.dicebear.com/9.x/fun-emoji/svg?seed=${uid}`,
+                        streak: Number(data?.streak?.currentStreak) || 0,
+                        profession: safeStr(data?.profile) || "General",
+                        isPrivate: Boolean(data?.isPrivateProfile),
+                        bio: safeStr(data?.bio) || "Building disciplined habits.",
+                        gender: safeStr(data?.gender) || "Prefer not to share",
+                        permissions: data?.googleSyncPermissions || {},
+                        socialUrls: data?.socialUrls || {},
+                        coins: Math.max(
+                            Number((data as any)?.slakeCoins) || 0,
+                            Number(data?.slakeCredits) || 0,
+                            Number(data?.coins) || 0,
+                            Number((data as any)?.slakeBalance) || 0
+                        ),
+                        appAge: parseAgeDays(data),
+                        totalTasks: Number(data?.totalTasks) || 0,
+                        totalWaterGlasses: Number(data?.totalWaterGlasses) || 0,
+                        isEnrolled: Boolean(data?.isReformersEnrolled),
+                        reformersStatus: data?.reformersStatus || null,
+                        isReformersAdmin: Boolean(data?.isReformersAdmin),
+                        pendingCoWorkerId: data?.pendingCoWorkerId,
+                        activeSession: data?.activeSession
+                    });
+                } catch (docErr) {
+                    console.warn("Skipped malformed user doc on leaderboard:", docSnap?.id, docErr);
+                }
             });
+
+            // Guarantee signed-in enrolled/admin user is present even if outside the query slice
+            const hasSelf = members.some(m =>
+                m.isMe ||
+                (user?.uid && (m.id === user.uid || m.docId === user.uid))
+            );
+            if (!hasSelf && user?.uid && profileData) {
+                members.push({
+                    id: profileData.userId || user.uid,
+                    docId: user.uid,
+                    userId: profileData.userId || user.uid,
+                    email: myEmail,
+                    isMe: true,
+                    name: safeStr(profileData.displayName || user.displayName) || "Reformer",
+                    location: formatRegion(profileData.region),
+                    status: safeStr(profileData.currentTaskStatus) || "Idle",
+                    online: true,
+                    avatar: safeStr(profileData.displayPicture) || `https://api.dicebear.com/9.x/fun-emoji/svg?seed=${user.uid}`,
+                    streak: Number(profileData.streak?.currentStreak) || 0,
+                    profession: safeStr(profileData.profile) || "General",
+                    isPrivate: Boolean(profileData.isPrivateProfile),
+                    bio: safeStr(profileData.bio) || "Building disciplined habits.",
+                    gender: safeStr(profileData.gender) || "Prefer not to share",
+                    permissions: profileData.googleSyncPermissions || {},
+                    socialUrls: profileData.socialUrls || {},
+                    coins: Math.max(
+                        Number(profileData.slakeCoins) || 0,
+                        Number(profileData.slakeCredits) || 0,
+                        Number(profileData.coins) || 0,
+                        Number(profileData.slakeBalance) || 0
+                    ),
+                    appAge: parseAgeDays(profileData),
+                    totalTasks: Number(profileData.totalTasks) || 0,
+                    totalWaterGlasses: Number(profileData.totalWaterGlasses) || 0,
+                    isEnrolled: Boolean(profileData.isReformersEnrolled || canViewLeague),
+                    reformersStatus: profileData.reformersStatus || (isAdmin ? "approved" : null),
+                    isReformersAdmin: isAdmin,
+                    pendingCoWorkerId: profileData.pendingCoWorkerId,
+                    activeSession: profileData.activeSession
+                });
+            }
+
             members.sort((a, b) => {
-                // Rank based on usage/streaks and coins to calculate ranking metric
                 const aScore = a.streak * 100 + a.appAge * 10 + a.totalTasks * 5 + a.totalWaterGlasses * 2 + a.coins;
                 const bScore = b.streak * 100 + b.appAge * 10 + b.totalTasks * 5 + b.totalWaterGlasses * 2 + b.coins;
                 return bScore - aScore;
             });
-            setLiveMembers(members);
-        }, (err) => {
-            console.warn("Live members query snapshot error:", err);
-        });
 
-        return () => unsubscribe();
-    }, [isEnrolled, user?.uid]);
+            if (!cancelled) {
+                setLiveMembers(members);
+                setMembersLoading(false);
+                try {
+                    localStorage.setItem('reformers_live_members_v1', JSON.stringify(members.slice(0, 100)));
+                } catch {}
+            }
+        };
+
+        setMembersLoading(true);
+        const primaryQ = query(collection(db, "users"), orderBy("slakeCoins", "desc"), limit(100));
+        const unsubscribe = onSnapshot(
+            primaryQ,
+            (snapshot) => {
+                // If ordered query returns empty (e.g., cached cold start or docs without slakeCoins field), also run unindexed query
+                if (snapshot.empty) {
+                    const fallbackQ = query(collection(db, "users"), limit(100));
+                    getDocs(fallbackQ).then((snap) => {
+                        if (!cancelled) parseSnapshotDocs(snap);
+                    }).catch(() => {
+                        if (!cancelled) parseSnapshotDocs(snapshot);
+                    });
+                    return;
+                }
+                parseSnapshotDocs(snapshot);
+            },
+            (err) => {
+                console.warn("Primary leaderboard query failed, using fallback query:", err);
+                const fallbackQ = query(collection(db, "users"), limit(100));
+                unsubscribeFallback = onSnapshot(
+                    fallbackQ,
+                    (snapshot) => parseSnapshotDocs(snapshot),
+                    (fallbackErr) => {
+                        console.warn("Live members fallback snapshot error:", fallbackErr);
+                        if (!cancelled) setMembersLoading(false);
+                    }
+                );
+            }
+        );
+
+        return () => {
+            cancelled = true;
+            unsubscribe();
+            if (unsubscribeFallback) unsubscribeFallback();
+        };
+    }, [canViewLeague, user?.uid, membersSyncNonce]);
 
     // Backfill sync for older offline members that lack profile telemetry and restore rightful coins
     useEffect(() => {
@@ -711,16 +837,20 @@ function ReformersPageContent() {
             const newMembers = [...liveMembers];
             for (let i = 0; i < newMembers.length; i++) {
                 const member = newMembers[i];
-                const isTargetAccount = 
+                const lookupId = member.docId || member.id;
+                if (syncedTelemetryUidsRef.current.has(lookupId)) continue;
+                const isTargetAccount =
                     member.name?.toLowerCase().includes('surinder') ||
                     member.name?.toLowerCase().includes('shyam') ||
-                    member.id === user?.uid;
+                    member.id === user?.uid ||
+                    lookupId === user?.uid;
                 const needsTelemetry = member.appAge === 0 && member.totalTasks === 0;
                 const needsCoinRestoration = isTargetAccount || (member.appAge > 0 && member.coins < 2000);
 
                 if (needsTelemetry || needsCoinRestoration) {
+                    syncedTelemetryUidsRef.current.add(lookupId);
                     try {
-                        const tasksRef = collection(db, 'users', member.id, 'tasks');
+                        const tasksRef = collection(db, 'users', lookupId, 'tasks');
                         const q = query(tasksRef, orderBy('createdAt', 'asc'));
                         const snap = await getDocs(q);
                         if (mounted) {
@@ -763,10 +893,9 @@ function ReformersPageContent() {
                                 updated = true;
 
                                 // Persist restored values to Firestore if admin or owner
-                                const isAdmin = (user?.email && user.email.toLowerCase() === 'shyamp028@gmail.com') || (profileData?.isReformersAdmin === true);
-                                if (isAdmin || user?.uid === member.id) {
+                                if (isAdmin || user?.uid === member.id || user?.uid === lookupId) {
                                     try {
-                                        const memberDocRef = doc(db, 'users', member.id);
+                                        const memberDocRef = doc(db, 'users', lookupId);
                                         await updateDoc(memberDocRef, {
                                             slakeCoins: legitimateCoins,
                                             slakeCredits: legitimateCoins,
@@ -796,17 +925,20 @@ function ReformersPageContent() {
                     return bScore - aScore;
                 });
                 setLiveMembers(newMembers);
+                try {
+                    localStorage.setItem('reformers_live_members_v1', JSON.stringify(newMembers.slice(0, 100)));
+                } catch {}
             }
         };
 
         const to = setTimeout(() => {
-            if (liveMembers.some(m => (m.appAge === 0 && m.totalTasks === 0) || m.name?.toLowerCase().includes('surinder') || m.name?.toLowerCase().includes('shyam') || (m.appAge > 0 && m.coins < 2000))) {
+            if (liveMembers.some(m => !syncedTelemetryUidsRef.current.has(m.docId || m.id) && ((m.appAge === 0 && m.totalTasks === 0) || m.name?.toLowerCase().includes('surinder') || m.name?.toLowerCase().includes('shyam') || (m.appAge > 0 && m.coins < 2000)))) {
                 syncMissingProfiles();
             }
         }, 500);
 
         return () => { mounted = false; clearTimeout(to); };
-    }, [liveMembers, user?.uid, user?.email, profileData?.isReformersAdmin]);
+    }, [liveMembers, user?.uid, isAdmin]);
 
     // Background admin maintenance sync to trigger server-level coin restoration for target accounts
     useEffect(() => {
@@ -971,8 +1103,6 @@ function ReformersPageContent() {
         }
     };
 
-    const reformersStatus = profileData?.reformersStatus || null;
-    const isAdmin = profileData?.displayName?.toLowerCase() === "shyam pandey" || profileData?.email === "shyamp028@gmail.com" || user?.email === "shyamp028@gmail.com" || profileData?.isReformersAdmin;
     const [adminModalOpen, setAdminModalOpen] = useState(false);
     const [redemptionRequests, setRedemptionRequests] = useState<any[]>([]);
 
@@ -1279,16 +1409,18 @@ function ReformersPageContent() {
 
     const safeAppAgeDays = isNaN(appAgeDays) ? 0 : Math.max(0, appAgeDays);
 
-    const myRankIndex = liveMembers.findIndex(m => m.id === user?.uid);
+    const myRankIndex = liveMembers.findIndex(m => isMemberMe(m));
     const myRank = myRankIndex !== -1 ? myRankIndex + 1 : 'Unranked';
-    const rankChangeFactor = `+${Math.floor(Math.random() * 3) + 1}`;
 
-    // Auto-heal legacy approved users who have isReformersEnrolled=true without reformersStatus='approved'
+    // Auto-heal legacy approved users who have mismatched enrollment/status flags
     useEffect(() => {
-        if (!profileLoading && profileData?.isReformersEnrolled && profileData?.reformersStatus !== 'approved') {
+        if (profileLoading || !profileData) return;
+        if (profileData.isReformersEnrolled && profileData.reformersStatus !== 'approved') {
             updateUserProfileData({ reformersStatus: 'approved' });
+        } else if ((profileData.reformersStatus === 'approved' || isAdmin) && !profileData.isReformersEnrolled) {
+            updateUserProfileData({ isReformersEnrolled: true, reformersStatus: 'approved' });
         }
-    }, [profileLoading, profileData?.isReformersEnrolled, profileData?.reformersStatus, updateUserProfileData]);
+    }, [profileLoading, profileData?.isReformersEnrolled, profileData?.reformersStatus, isAdmin, updateUserProfileData]);
 
     if (profileLoading || !profileData) {
         return (
@@ -1315,28 +1447,28 @@ function ReformersPageContent() {
 
     return (
         <div className="min-h-screen bg-background pb-24 text-foreground selection:bg-primary/30 overflow-x-hidden">
-            <div className="w-full max-w-full px-4 sm:px-6 md:px-8 lg:px-12 pt-12 space-y-6 min-w-0 overflow-x-hidden">
+            <div className="w-full max-w-5xl mx-auto px-4 sm:px-6 lg:px-8 pt-6 sm:pt-10 space-y-5 sm:space-y-6 min-w-0 overflow-x-hidden">
 
                 {/* Live Activity Feed / Ticker */}
-                <div className="bg-primary/10 dark:bg-primary/5 border border-primary/20 rounded-xl p-2 flex items-center gap-4 overflow-hidden shadow-inner group">
-                    <div className="flex items-center gap-2 shrink-0 bg-primary/20 px-3 py-1 rounded-lg border border-primary/30">
+                <div className="bg-primary/10 dark:bg-primary/5 border border-primary/20 rounded-xl p-2 flex items-center gap-3 overflow-hidden shadow-inner group">
+                    <div className="flex items-center gap-1.5 shrink-0 bg-primary/20 px-2.5 py-1 rounded-lg border border-primary/30">
                         <Zap className="w-3 h-3 text-primary fill-primary" />
                         <span className="text-[10px] font-black tracking-widest uppercase text-primary">Live Activity</span>
                     </div>
                     <div className="flex-1 overflow-hidden">
                         <motion.div
-                            animate={{ x: [400, -1200] }}
-                            transition={{ repeat: Infinity, duration: 30, ease: "linear" }}
-                            className="flex items-center gap-12 whitespace-nowrap text-[11px] font-bold text-muted-foreground"
+                            animate={{ x: [320, -1100] }}
+                            transition={{ repeat: Infinity, duration: 28, ease: "linear" }}
+                            className="flex items-center gap-10 whitespace-nowrap text-[11px] font-bold text-muted-foreground"
                         >
                             {liveMembers.slice(0, 5).map((m, i) => (
-                                <span key={i} className="flex items-center gap-2">
-                                    <span className="text-foreground font-extrabold">{m.name}</span> just earned <span className="text-primary font-extrabold">{Math.floor(Math.random() * 50) + 20} Coins</span>
+                                <span key={m.id || i} className="flex items-center gap-2">
+                                    <span className="text-foreground font-extrabold">{m.name}</span> has <span className="text-primary font-extrabold">{(Number(m.coins) || 0).toLocaleString()} Coins</span>
                                     <span className="opacity-30">•</span>
                                 </span>
                             ))}
                             <span className="flex items-center gap-2">
-                                <span className="text-foreground font-extrabold">Global:</span> 12 Reformers focusing now
+                                <span className="text-foreground font-extrabold">Community:</span> {liveMembers.length} active Reformers
                             </span>
                             <span className="flex items-center gap-2">
                                 <span className="text-primary font-extrabold">Streak:</span> {currentStreakLocal} Days achieved by you!
@@ -1345,25 +1477,25 @@ function ReformersPageContent() {
                     </div>
                 </div>
 
-                {/* Header Ribbon / Social Sync Modal */}
-                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-4 border-b border-border">
-                    <div>
+                {/* Header Ribbon / Actions */}
+                <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 pb-4 border-b border-border">
+                    <div className="space-y-1">
                         <h1 className="text-2xl font-black flex items-center gap-2 tracking-tight">
-                            <ShieldCheck className="text-primary w-6 h-6" /> Reformers Community
+                            <ShieldCheck className="text-primary w-6 h-6 shrink-0" /> Reformers Community
                         </h1>
-                        <p className="text-xs text-muted-foreground mt-1 max-w-xl">Team up with people who share your daily goals, stay accountable together, and build lasting habits.</p>
+                        <p className="text-xs text-muted-foreground max-w-xl leading-relaxed">Team up with people who share your daily goals, stay accountable together, and build lasting habits.</p>
                     </div>
-                    <div className="flex flex-wrap items-center gap-2">
+                    <div className="grid grid-cols-2 sm:flex sm:flex-wrap items-center gap-2 w-full md:w-auto shrink-0">
                         <Button
                             onClick={() => window.open(whatsappJoinLink || "https://chat.whatsapp.com/K2xFpbUYhXaBe7EsOYXmkJ", "_blank")}
-                            className="flex-1 sm:flex-none bg-gradient-to-r from-[#25D366] to-[#128C7E] hover:from-[#20ba5a] hover:to-[#075E54] text-white font-black border-none shadow-[0_0_20px_rgba(37,211,102,0.3)] px-4 sm:px-6 whitespace-nowrap text-[10px] sm:text-xs h-9 sm:h-10"
+                            className={`${isAdmin ? '' : 'col-span-2 sm:col-span-1'} sm:flex-none bg-gradient-to-r from-[#25D366] to-[#128C7E] hover:from-[#20ba5a] hover:to-[#075E54] text-white font-black border-none shadow-[0_0_20px_rgba(37,211,102,0.25)] px-3 sm:px-5 whitespace-nowrap text-xs h-10 rounded-xl`}
                         >
-                            <Phone className="w-3.5 h-3.5 mr-1 sm:mr-2 shrink-0" /> JOIN WHATSAPP
+                            <Phone className="w-3.5 h-3.5 mr-1.5 shrink-0" /> JOIN WHATSAPP
                         </Button>
                         {isAdmin && (
                             <Dialog open={adminModalOpen} onOpenChange={setAdminModalOpen}>
                                 <DialogTrigger asChild>
-                                    <Button variant="outline" className="flex-1 sm:flex-none border-amber-500/30 bg-card hover:bg-muted text-amber-600 dark:text-yellow-500 hover:text-amber-700 dark:hover:text-yellow-400 text-[10px] sm:text-xs h-9 sm:h-10 px-2 sm:px-4 shadow-sm"><LockKeyhole className="w-3.5 h-3.5 mr-1 sm:mr-2" /> Admin</Button>
+                                    <Button variant="outline" className="sm:flex-none border-amber-500/30 bg-card hover:bg-muted text-amber-600 dark:text-yellow-500 hover:text-amber-700 dark:hover:text-yellow-400 text-xs h-10 px-3 sm:px-4 shadow-sm rounded-xl"><LockKeyhole className="w-3.5 h-3.5 mr-1.5 shrink-0" /> Admin</Button>
                                 </DialogTrigger>
                                 <DialogContent className="bg-card border-border text-foreground max-w-2xl max-h-[80vh] overflow-y-auto">
                                     <DialogHeader>
@@ -1456,12 +1588,12 @@ function ReformersPageContent() {
                                 </DialogContent>
                             </Dialog>
                         )}
-                        <Button variant="outline" className="flex-1 sm:flex-none border-border bg-card hover:bg-muted text-foreground text-[10px] sm:text-xs h-9 sm:h-10 px-2 sm:px-4 shadow-sm" onClick={() => setReferralModalOpen(true)}>
-                            <Share2 className="w-3.5 h-3.5 mr-1 sm:mr-2" /> Invite
+                        <Button variant="outline" className="sm:flex-none border-border bg-card hover:bg-muted text-foreground text-xs h-10 px-3 sm:px-4 shadow-sm rounded-xl" onClick={() => setReferralModalOpen(true)}>
+                            <Share2 className="w-3.5 h-3.5 mr-1.5 shrink-0" /> Invite
                         </Button>
                         <Dialog open={socialModalOpen} onOpenChange={setSocialModalOpen}>
                             <DialogTrigger asChild>
-                                <Button variant="outline" className="flex-1 sm:flex-none border-border bg-card hover:bg-muted text-foreground text-[10px] sm:text-xs h-9 sm:h-10 px-2 sm:px-4 shadow-sm"><LayoutDashboard className="w-3.5 h-3.5 mr-1 sm:mr-2" />Social Sync</Button>
+                                <Button variant="outline" className="sm:flex-none border-border bg-card hover:bg-muted text-foreground text-xs h-10 px-3 sm:px-4 shadow-sm rounded-xl"><LayoutDashboard className="w-3.5 h-3.5 mr-1.5 shrink-0" />Social Sync</Button>
                             </DialogTrigger>
                             <DialogContent className="bg-card border-border text-foreground sm:max-w-md">
                                 <DialogHeader>
@@ -1633,65 +1765,96 @@ function ReformersPageContent() {
                                     </div>
                                 </div>
                             ) : (
-                                <div className="flex flex-col sm:flex-row items-center sm:items-start gap-3 sm:gap-6">
-                                    <div className="relative shrink-0 group">
-                                        <Avatar className="w-16 h-16 sm:w-28 sm:h-28 border-2 sm:border-4 border-primary/30 group-hover:border-primary transition-colors">
-                                            <AvatarImage src={profileData?.displayPicture || "https://i.pravatar.cc/150"} />
-                                            <AvatarFallback>{profileData?.displayName?.charAt(0) || "U"}</AvatarFallback>
-                                        </Avatar>
-                                        <div className="absolute -bottom-2 -right-2 sm:bottom-0 sm:right-0 flex flex-row sm:flex-col gap-1">
-                                            <Button onClick={togglePrivacy} size="icon" variant="secondary" className="w-6 h-6 sm:w-8 sm:h-8 rounded-full shadow-[0_4px_12px_rgba(0,0,0,0.5)] border border-border" title={profileData?.isPrivateProfile ? "Private" : "Public"}>
-                                                {profileData?.isPrivateProfile ? <Lock className="w-3 h-3 sm:w-4 sm:h-4 text-muted-foreground" /> : <Unlock className="w-3 h-3 sm:w-4 sm:h-4 text-primary" />}
+                                <div className="space-y-4">
+                                    {/* Clean top utility bar — no overlapping icons on top of avatar */}
+                                    <div className="flex items-center justify-between">
+                                        <Badge className="bg-primary/15 text-primary border border-primary/30 text-[10px] font-bold px-2.5 py-0.5 rounded-full uppercase tracking-wider">
+                                            Reformer: {isEnrolled || reformersStatus === 'approved' || isAdmin ? 'ACTIVE' : 'PENDING'}
+                                        </Badge>
+                                        <div className="flex items-center gap-1.5">
+                                            <Button
+                                                onClick={() => setIsEditing(true)}
+                                                variant="outline"
+                                                size="icon"
+                                                className="w-8 h-8 rounded-full border-border bg-card/80 hover:bg-muted text-foreground"
+                                                title="Edit Profile"
+                                                aria-label="Edit Profile"
+                                            >
+                                                <Edit className="w-3.5 h-3.5" />
                                             </Button>
-                                            <Button onClick={handleLeaveLeague} size="icon" variant="destructive" className="w-6 h-6 sm:w-8 sm:h-8 rounded-full shadow-md border border-red-500/50 bg-card hover:bg-red-500 text-red-500 hover:text-white" title="Exit League">
-                                                <LogOut className="w-3 h-3 sm:w-3.5 sm:h-3.5" />
+                                            <Button
+                                                onClick={togglePrivacy}
+                                                size="icon"
+                                                variant="outline"
+                                                className="w-8 h-8 rounded-full border-border bg-card/80 hover:bg-muted"
+                                                title={profileData?.isPrivateProfile ? "Private Profile (Click to make Public)" : "Public Profile (Click to make Private)"}
+                                                aria-label={profileData?.isPrivateProfile ? "Private Profile" : "Public Profile"}
+                                            >
+                                                {profileData?.isPrivateProfile ? <Lock className="w-3.5 h-3.5 text-muted-foreground" /> : <Unlock className="w-3.5 h-3.5 text-primary" />}
+                                            </Button>
+                                            <Button
+                                                onClick={handleLeaveLeague}
+                                                size="icon"
+                                                variant="outline"
+                                                className="w-8 h-8 rounded-full border-red-500/30 bg-card/80 hover:bg-red-500 text-red-500 hover:text-white"
+                                                title="Exit League"
+                                                aria-label="Exit League"
+                                            >
+                                                <LogOut className="w-3.5 h-3.5" />
                                             </Button>
                                         </div>
                                     </div>
 
-                                    <div className="flex-1 text-center sm:text-left space-y-1 sm:space-y-2 w-full pt-1 sm:pt-2">
-                                        <div className="flex flex-col sm:flex-row sm:items-center gap-2 justify-between">
-                                            <div>
-                                                <h2 className="text-xl sm:text-2xl font-extrabold text-foreground flex flex-wrap justify-center sm:justify-start items-center gap-2">
-                                                    <span>{profileData?.displayName || "Reformer"}</span>
-                                                    <Badge className="bg-primary/20 text-primary border border-primary/40 text-[10px] font-bold px-2.5 py-0.5 rounded-full uppercase tracking-wider">
-                                                        Reformer: ACTIVE
-                                                    </Badge>
-                                                    <Button onClick={() => setIsEditing(true)} variant="ghost" size="icon" className="w-5 h-5 sm:w-6 sm:h-6 hover:bg-muted rounded-full text-muted-foreground hover:text-foreground"><Edit className="w-3 h-3" /></Button>
-                                                </h2>
-                                                <p className="text-[10px] sm:text-sm font-medium text-primary tracking-wider sm:tracking-wide uppercase">{profileData?.profile || "General"} | {profileData?.region?.includes('/') ? profileData.region.split('/').reverse()[0].replace('_', ' ') : profileData?.region || "Global"}</p>
-                                            </div>
-                                            <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-6 gap-2.5 mt-5 w-full p-3 rounded-2xl bg-muted/40 border border-border/50 shadow-inner">
-                                                <div className="h-16 flex flex-col items-center justify-center text-center p-1 rounded-xl bg-background/50 border border-border/30">
-                                                    <p className="text-[10px] uppercase text-muted-foreground font-black tracking-wider leading-tight">Followers</p>
-                                                    <p className="text-lg font-black text-foreground">{myFollowers}</p>
-                                                </div>
-                                                <div className="h-16 flex flex-col items-center justify-center text-center p-1 rounded-xl bg-background/50 border border-border/30">
-                                                    <p className="text-[10px] uppercase text-muted-foreground font-black tracking-wider leading-tight">Following</p>
-                                                    <p className="text-lg font-black text-foreground">{myFollowing}</p>
-                                                </div>
-                                                <div className="h-16 flex flex-col items-center justify-center text-center p-1 rounded-xl bg-background/50 border border-border/30">
-                                                    <p className="text-[10px] uppercase text-muted-foreground font-black tracking-wider leading-tight">Streak</p>
-                                                    <p className="text-lg font-black text-foreground">{currentStreakLocal}D</p>
-                                                </div>
-                                                <div className="h-16 flex flex-col items-center justify-center text-center p-1 rounded-xl bg-background/50 border border-border/30">
-                                                    <p className="text-[10px] uppercase text-muted-foreground font-black tracking-wider leading-tight">App Days</p>
-                                                    <p className="text-lg font-black text-foreground">{safeAppAgeDays}D</p>
-                                                </div>
-                                                <div className="h-16 flex flex-col items-center justify-center text-center p-1 rounded-xl bg-background/50 border border-border/30">
-                                                    <p className="text-[10px] uppercase text-muted-foreground font-black tracking-wider leading-tight">Coins</p>
-                                                    <p className="text-lg font-black text-amber-500">{(Math.max(Number(profileData?.slakeCoins) || 0, Number(profileData?.slakeCredits) || 0, Number(profileData?.coins) || 0, Number(profileData?.slakeBalance) || 0)).toLocaleString()}</p>
-                                                </div>
-                                                <div className="h-16 flex flex-col items-center justify-center text-center p-1 rounded-xl bg-background/50 border border-border/30">
-                                                    <p className="text-[10px] uppercase text-muted-foreground font-black tracking-wider leading-tight flex items-center gap-1 justify-center">Rank <TrendingUp className="w-2.5 h-2.5 text-primary" /></p>
-                                                    <p className="text-lg font-black text-primary">#{myRank}</p>
-                                                </div>
-                                            </div>
+                                    <div className="flex flex-col sm:flex-row items-center sm:items-center gap-4 sm:gap-5">
+                                        <div className="relative shrink-0 group">
+                                            <Avatar className="w-20 h-20 sm:w-24 sm:h-24 border-2 sm:border-4 border-primary/40 shadow-lg group-hover:border-primary transition-colors">
+                                                <AvatarImage src={profileData?.displayPicture || "https://i.pravatar.cc/150"} />
+                                                <AvatarFallback className="text-xl font-bold">{profileData?.displayName?.charAt(0) || "U"}</AvatarFallback>
+                                            </Avatar>
+                                            <span className="absolute bottom-1 right-1 w-4 h-4 rounded-full bg-primary border-2 border-card" />
                                         </div>
 
-                                        <p className="text-xs sm:text-sm text-muted-foreground dark:text-gray-300 max-w-lg mt-2 sm:mt-3 mx-auto sm:mx-0 leading-relaxed">
-                                            {profileData?.bio || "Building disciplined habits and enforcing high-performance standards."}
-                                        </p>
+                                        <div className="flex-1 text-center sm:text-left min-w-0 space-y-1">
+                                            <h2 className="text-xl sm:text-2xl font-black text-foreground truncate">
+                                                {profileData?.displayName || "Reformer"}
+                                            </h2>
+                                            <p className="text-xs sm:text-sm font-semibold text-primary tracking-wider uppercase">
+                                                {profileData?.profile || "General"} • {profileData?.region?.includes('/') ? profileData.region.split('/').reverse()[0].replace('_', ' ') : profileData?.region || "Global"}
+                                            </p>
+                                            <p className="text-xs sm:text-sm text-muted-foreground dark:text-gray-300 max-w-lg pt-1 leading-relaxed">
+                                                {profileData?.bio || "Building disciplined habits and enforcing high-performance standards."}
+                                            </p>
+                                        </div>
+                                    </div>
+
+                                    <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-6 gap-2.5 w-full p-2.5 sm:p-3 rounded-2xl bg-muted/40 border border-border/50 shadow-inner">
+                                        <div className="h-16 flex flex-col items-center justify-center text-center p-1 rounded-xl bg-background/50 border border-border/30">
+                                            <p className="text-[10px] uppercase text-muted-foreground font-black tracking-wider leading-tight">Followers</p>
+                                            <p className="text-lg font-black text-foreground">{myFollowers}</p>
+                                        </div>
+                                        <div className="h-16 flex flex-col items-center justify-center text-center p-1 rounded-xl bg-background/50 border border-border/30">
+                                            <p className="text-[10px] uppercase text-muted-foreground font-black tracking-wider leading-tight">Following</p>
+                                            <p className="text-lg font-black text-foreground">{myFollowing}</p>
+                                        </div>
+                                        <div className="h-16 flex flex-col items-center justify-center text-center p-1 rounded-xl bg-background/50 border border-border/30">
+                                            <p className="text-[10px] uppercase text-muted-foreground font-black tracking-wider leading-tight">Streak</p>
+                                            <p className="text-lg font-black text-foreground">{currentStreakLocal}D</p>
+                                        </div>
+                                        <div className="h-16 flex flex-col items-center justify-center text-center p-1 rounded-xl bg-background/50 border border-border/30">
+                                            <p className="text-[10px] uppercase text-muted-foreground font-black tracking-wider leading-tight">App Days</p>
+                                            <p className="text-lg font-black text-foreground">{safeAppAgeDays}D</p>
+                                        </div>
+                                        <div className="h-16 flex flex-col items-center justify-center text-center p-1 rounded-xl bg-background/50 border border-border/30">
+                                            <p className="text-[10px] uppercase text-muted-foreground font-black tracking-wider leading-tight">Coins</p>
+                                            <p className="text-lg font-black text-amber-500">{(Math.max(Number(profileData?.slakeCoins) || 0, Number(profileData?.slakeCredits) || 0, Number(profileData?.coins) || 0, Number(profileData?.slakeBalance) || 0)).toLocaleString()}</p>
+                                        </div>
+                                        <div className="h-16 flex flex-col items-center justify-center text-center p-1 rounded-xl bg-background/50 border border-border/30">
+                                            <p className="text-[10px] uppercase text-muted-foreground font-black tracking-wider leading-tight flex items-center gap-1 justify-center">Rank <TrendingUp className="w-2.5 h-2.5 text-primary" /></p>
+                                            <p className="text-lg font-black text-primary">#{myRank}</p>
+                                        </div>
+                                    </div>
+
+                                    <div className="w-full space-y-2">
 
                                         <div className="flex flex-wrap items-center gap-2 mt-2 sm:mt-5 justify-center sm:justify-start">
                                             {profileData?.googleSyncPermissions?.linkedin && profileData?.socialUrls?.linkedin && (
@@ -1833,9 +1996,12 @@ function ReformersPageContent() {
                 </div>
 
                 <div className="space-y-4 pt-2">
-                    <h3 className="text-sm font-bold tracking-widest uppercase text-muted-foreground flex items-center justify-between">
-                        <span className="flex items-center gap-2"><Users className="w-4 h-4" /> Global Leaderboard</span>
-                        <span className="text-[10px] text-primary bg-primary/10 px-2 py-1 rounded-sm border border-primary/20">LIVE SYNC</span>
+                    <h3 className="text-sm font-bold tracking-widest uppercase text-muted-foreground flex items-center justify-between gap-2">
+                        <span className="flex items-center gap-2"><Users className="w-4 h-4" /> Global Leaderboard <span className="text-[11px] font-semibold text-muted-foreground/70">({liveMembers.length})</span></span>
+                        <span className="text-[10px] text-primary bg-primary/10 px-2.5 py-1 rounded-md border border-primary/20 flex items-center gap-1.5">
+                            <span className="w-1.5 h-1.5 rounded-full bg-primary animate-pulse" />
+                            LIVE SYNC
+                        </span>
                     </h3>
                     
                     {/* Active Co-Reformer Session Card */}
@@ -1926,7 +2092,47 @@ function ReformersPageContent() {
                     })()}
 
                     <div className="grid grid-cols-1 gap-3">
-                        {liveMembers.map(member => {
+                        {membersLoading && liveMembers.length === 0 ? (
+                            <div className="space-y-3">
+                                {[0, 1, 2].map((skeletonIdx) => (
+                                    <div key={skeletonIdx} className="bg-card border border-border p-4 rounded-xl flex items-center justify-between animate-pulse">
+                                        <div className="flex items-center gap-3">
+                                            <div className="w-7 h-7 rounded-lg bg-muted" />
+                                            <div className="w-11 h-11 rounded-full bg-muted" />
+                                            <div className="space-y-2">
+                                                <div className="h-4 w-32 bg-muted rounded" />
+                                                <div className="h-3 w-24 bg-muted rounded" />
+                                            </div>
+                                        </div>
+                                        <div className="flex gap-3">
+                                            <div className="h-8 w-12 bg-muted rounded" />
+                                            <div className="h-8 w-10 bg-muted rounded" />
+                                        </div>
+                                    </div>
+                                ))}
+                            </div>
+                        ) : liveMembers.length === 0 ? (
+                            <div className="bg-card border border-border rounded-2xl p-6 text-center space-y-3">
+                                <p className="text-sm font-bold text-foreground">Leaderboard is syncing</p>
+                                <p className="text-xs text-muted-foreground">No Reformers loaded yet. Tap retry to refresh member rankings.</p>
+                                <Button
+                                    variant="outline"
+                                    size="sm"
+                                    onClick={() => setMembersSyncNonce((n) => n + 1)}
+                                    className="border-primary/30 text-primary hover:bg-primary/10"
+                                >
+                                    Refresh Leaderboard
+                                </Button>
+                            </div>
+                        ) : liveMembers.map((member, index) => {
+                            const isSelf = isMemberMe(member);
+                            const rankBadgeStyle = index === 0
+                                ? "bg-amber-500/20 text-amber-500 border-amber-500/40"
+                                : index === 1
+                                    ? "bg-slate-400/20 text-slate-300 border-slate-400/40"
+                                    : index === 2
+                                        ? "bg-orange-500/20 text-orange-400 border-orange-500/40"
+                                        : "bg-muted text-muted-foreground border-border";
                             return (
                                 <Dialog key={member.id} open={selectedUser?.id === member.id} onOpenChange={(open) => {
                                     if (!open) {
@@ -1935,47 +2141,49 @@ function ReformersPageContent() {
                                     }
                                 }}>
                                     <DialogTrigger asChild>
-                                    <div onClick={() => setSelectedUser(member)} className="cursor-pointer bg-card hover:bg-muted/50 border border-border p-4 rounded-xl flex items-center justify-between hover:border-primary/50 transition-all duration-300 shadow-sm group">
-                                        <div className="flex items-center gap-4">
+                                    <div onClick={() => setSelectedUser(member)} className={`cursor-pointer bg-card hover:bg-muted/50 border p-3.5 sm:p-4 rounded-xl flex items-center justify-between gap-3 hover:border-primary/50 transition-all duration-300 shadow-sm group ${isSelf ? 'border-primary/40 bg-primary/[0.04]' : 'border-border'}`}>
+                                        <div className="flex items-center gap-3 min-w-0 flex-1">
+                                            <div className={`w-7 h-7 sm:w-8 sm:h-8 rounded-lg border flex items-center justify-center text-[11px] font-black shrink-0 ${rankBadgeStyle}`}>
+                                                #{index + 1}
+                                            </div>
                                             <div className="relative shrink-0">
-                                                <Avatar className="w-12 h-12 border border-border group-hover:border-primary/50 transition-colors">
+                                                <Avatar className="w-11 h-11 sm:w-12 sm:h-12 border border-border group-hover:border-primary/50 transition-colors">
                                                     <AvatarImage src={member.avatar} />
                                                     <AvatarFallback className="bg-muted">{member.name.charAt(0)}</AvatarFallback>
                                                 </Avatar>
-                                                {member.online && <span className="absolute bottom-0 right-0 w-3.5 h-3.5 bg-primary border-2 border-card rounded-full flex" style={{ boxShadow: "0 0 8px rgba(245,158,11,0.8)" }}></span>}
+                                                {member.online && <span className="absolute bottom-0 right-0 w-3 h-3 bg-primary border-2 border-card rounded-full flex" style={{ boxShadow: "0 0 8px rgba(245,158,11,0.8)" }}></span>}
                                             </div>
-                                            <div className="flex-1 overflow-hidden">
-                                                <div className="flex items-center gap-2">
+                                            <div className="min-w-0 flex-1">
+                                                <div className="flex items-center gap-1.5">
                                                     <h4 className="font-bold text-sm truncate text-foreground">{member.name}</h4>
-                                                    {member.isPrivate && <LockKeyhole className="w-3 h-3 text-muted-foreground" />}
+                                                    {isSelf && <span className="text-[9px] font-black uppercase px-1.5 py-0.5 rounded bg-primary/15 text-primary shrink-0">You</span>}
+                                                    {member.isPrivate && <LockKeyhole className="w-3 h-3 text-muted-foreground shrink-0" />}
                                                 </div>
                                                 <p className={`text-xs font-medium truncate mt-0.5 tracking-wide ${member.online ? 'text-primary' : 'text-muted-foreground'}`}>{member.status}</p>
-                                                <div className="flex items-center gap-2 mt-1.5 text-muted-foreground">
-                                                    <div className="flex items-center gap-1 opacity-80">
-                                                        <MapPin className="w-3 h-3" />
-                                                        <span className="text-[10px] uppercase font-semibold">{member.location}</span>
-                                                    </div>
-                                                    <span className="text-[10px] opacity-40">•</span>
-                                                    <span className="text-[10px] opacity-80 font-medium">{member.profession}</span>
+                                                <div className="flex items-center gap-1.5 mt-1 text-muted-foreground min-w-0">
+                                                    <MapPin className="w-3 h-3 shrink-0 opacity-80" />
+                                                    <span className="text-[10px] uppercase font-semibold truncate">{member.location}</span>
+                                                    <span className="text-[10px] opacity-40 shrink-0">•</span>
+                                                    <span className="text-[10px] opacity-80 font-medium truncate">{member.profession}</span>
                                                 </div>
                                             </div>
                                         </div>
 
-                                        <div className="flex items-center gap-4 shrink-0">
-                                            <div className="text-center">
-                                                <p className="text-xs font-bold text-foreground leading-tight">{isNaN(Number(member.appAge)) ? 0 : Math.max(0, Number(member.appAge))}</p>
-                                                <p className="text-[9px] uppercase tracking-widest text-muted-foreground font-bold">Days</p>
-                                            </div>
+                                        <div className="flex items-center gap-2.5 sm:gap-4 shrink-0">
                                             <div className="text-center hidden sm:block">
+                                                <p className="text-xs font-bold text-foreground leading-tight">{isNaN(Number(member.appAge)) ? 0 : Math.max(0, Number(member.appAge))}D</p>
+                                                <p className="text-[9px] uppercase tracking-widest text-muted-foreground font-bold">Age</p>
+                                            </div>
+                                            <div className="text-center hidden md:block">
                                                 <p className="text-xs font-bold text-foreground leading-tight">{isNaN(Number(member.totalTasks)) ? 0 : Math.max(0, Number(member.totalTasks))}</p>
                                                 <p className="text-[9px] uppercase tracking-widest text-muted-foreground font-bold">Tasks</p>
                                             </div>
-                                            <div className="text-center hidden md:block">
+                                            <div className="text-right">
                                                 <p className="text-xs font-bold text-amber-600 dark:text-amber-500 leading-tight">{isNaN(Number(member.coins)) ? 0 : Number(member.coins).toLocaleString()}</p>
-                                                <p className="text-[9px] uppercase tracking-widest text-amber-700/80 dark:text-amber-500/70 font-bold">DM Coins</p>
+                                                <p className="text-[9px] uppercase tracking-widest text-amber-700/80 dark:text-amber-500/70 font-bold">Coins</p>
                                             </div>
-                                            <div className="text-center pr-2 border-l border-border/50 pl-3 md:pl-4">
-                                                <p className="text-xs font-black text-foreground leading-tight">{isNaN(Number(member.streak)) ? 0 : Math.max(0, Number(member.streak))}</p>
+                                            <div className="text-center border-l border-border/50 pl-2.5 sm:pl-4">
+                                                <p className="text-xs font-black text-foreground leading-tight">{isNaN(Number(member.streak)) ? 0 : Math.max(0, Number(member.streak))}D</p>
                                                 <p className="text-[9px] uppercase tracking-widest text-primary font-bold">Streak</p>
                                             </div>
                                         </div>

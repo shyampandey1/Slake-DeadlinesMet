@@ -223,16 +223,18 @@ export function ProfileProvider({ children }: { children: ReactNode }) {
     }
 
     // Immediately hydrate cached profile from localStorage for zero-latency offline/startup render
+    let hasCachedProfile = false;
     try {
         const cachedProfile = localStorage.getItem(`user-profile_${user.uid}`);
         if (cachedProfile) {
             setProfileData(mergePendingProfilePatches(user.uid, JSON.parse(cachedProfile)));
             setLoading(false);
+            hasCachedProfile = true;
         }
     } catch {}
 
     if (isOffline || !isSyncEnabled) {
-        setLoading(true);
+        if (!hasCachedProfile) setLoading(true);
         try {
             const storedProfile = localStorage.getItem(`user-profile_${user.uid}`);
             if (storedProfile) {
@@ -250,7 +252,7 @@ export function ProfileProvider({ children }: { children: ReactNode }) {
         return;
     }
 
-    setLoading(true);
+    if (!hasCachedProfile) setLoading(true);
     const profileRef = doc(db, 'users', user.uid);
 
     const unsubscribe = onSnapshot(profileRef, async (docSnap) => {
