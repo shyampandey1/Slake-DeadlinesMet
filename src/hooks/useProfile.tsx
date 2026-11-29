@@ -15,6 +15,7 @@ import { db } from "@/lib/firebase";
 import { doc, getDoc, setDoc, onSnapshot, updateDoc, collection, query, where, getDocs, writeBatch, runTransaction, increment } from "firebase/firestore";
 import type { ProfileType, CustomProfession, UserProfile, Day } from "@/types";
 import { ROUTINE_TEMPLATE_VERSION, profileToRoutineMap, defaultRoutines } from '@/lib/routines';
+import { areCoinFieldsSynced, coinFieldsUpdate, computeTenureCoinsBaseline, getUserCoins } from '@/lib/userMetrics';
 import {
   enqueueOfflineMutation,
   addPendingCoinDelta,
@@ -100,46 +101,46 @@ export function ProfileProvider({ children }: { children: ReactNode }) {
   const customProfessions = profileData?.customProfessions || [];
   const reformerPreference = profileData?.reformerPreference || 'morning_primer';
   
+  const persistProfilePatch = useCallback(
+    async (patch: Partial<UserProfile>, updatedState: UserProfile | null, postSync?: () => Promise<void>) => {
+      if (!user) return;
+      try {
+        if (updatedState) localStorage.setItem(`user-profile_${user.uid}`, JSON.stringify(updatedState));
+      } catch {
+        console.warn("Could not access localStorage for profile");
+      }
+      const offlineNow = isOffline || (typeof navigator !== 'undefined' && !navigator.onLine);
+      if (!offlineNow && isSyncEnabled) {
+        try {
+          await updateDoc(doc(db, 'users', user.uid), patch);
+          if (postSync) await postSync();
+          return;
+        } catch (error) {
+          console.warn("Profile update queued for offline sync:", error);
+        }
+      }
+      if (isSyncEnabled) {
+        enqueueOfflineMutation(user.uid, { type: 'PROFILE_PATCH', data: patch });
+      }
+    },
+    [user, isOffline, isSyncEnabled]
+  );
+
   const updateUserProfileData = useCallback(async (data: Partial<UserProfile>) => {
     if (!user) return;
+    let updatedRef: UserProfile | null = null;
     setProfileData(prev => {
-        const updated = prev ? { ...prev, ...data } : null;
-        try { if(updated) localStorage.setItem(`user-profile_${user.uid}`, JSON.stringify(updated)); } catch(e) {}
-        return updated;
+      updatedRef = prev ? { ...prev, ...data } : null;
+      return updatedRef;
     });
-    const offlineNow = isOffline || (typeof navigator !== 'undefined' && !navigator.onLine);
-    if (!offlineNow && isSyncEnabled) {
-      try {
-        const profileRef = doc(db, 'users', user.uid);
-        await updateDoc(profileRef, data);
-        return;
-      } catch (error) {
-        console.warn("Profile update queued for offline sync:", error);
-      }
-    }
-    if (isSyncEnabled) {
-      enqueueOfflineMutation(user.uid, { type: 'PROFILE_PATCH', data });
-    }
-  }, [user, isOffline, isSyncEnabled]);
+    await persistProfilePatch(data, updatedRef);
+  }, [user, persistProfilePatch]);
 
   const incrementUserCoins = useCallback(async (amount: number) => {
     if (!user || amount <= 0) return;
     setProfileData(prev => {
         if (!prev) return prev;
-        const current = Math.max(
-            Number(prev.slakeCoins) || 0,
-            Number(prev.slakeCredits) || 0,
-            Number(prev.slakeBalance) || 0,
-            Number(prev.coins) || 0
-        );
-        const nextTotal = current + amount;
-        const updated: UserProfile = {
-            ...prev,
-            slakeCoins: nextTotal,
-            slakeCredits: nextTotal,
-            slakeBalance: nextTotal,
-            coins: nextTotal,
-        };
+        const updated: UserProfile = { ...prev, ...coinFieldsUpdate(getUserCoins(prev) + amount) };
         try { localStorage.setItem(`user-profile_${user.uid}`, JSON.stringify(updated)); } catch(e) {}
         return updated;
     });
@@ -147,13 +148,7 @@ export function ProfileProvider({ children }: { children: ReactNode }) {
     const offlineNow = isOffline || (typeof navigator !== 'undefined' && !navigator.onLine);
     if (!offlineNow && isSyncEnabled) {
       try {
-        const profileRef = doc(db, 'users', user.uid);
-        await updateDoc(profileRef, {
-          slakeCoins: increment(amount),
-          slakeCredits: increment(amount),
-          slakeBalance: increment(amount),
-          coins: increment(amount),
-        });
+        await updateDoc(doc(db, 'users', user.uid), coinFieldsUpdate(increment(amount)));
         return;
       } catch (error) {
         console.warn("Coin increment queued for offline sync:", error);
@@ -260,55 +255,30 @@ export function ProfileProvider({ children }: { children: ReactNode }) {
         if (docSnap.exists()) {
             dataToSet = docSnap.data() as UserProfile;
 
-            // Harmonize and protect coin balances against truncation or field mismatches
-            const maxStoredCoins = Math.max(
-                Number(dataToSet.slakeCoins) || 0,
-                Number(dataToSet.slakeCredits) || 0,
-                Number(dataToSet.slakeBalance) || 0,
-                Number(dataToSet.coins) || 0
-            );
-
+            const maxStoredCoins = getUserCoins(dataToSet);
             const streak = dataToSet.streak?.highestStreak || dataToSet.streak?.currentStreak || 0;
             const tasksDone = Number(dataToSet.totalTasks) || 0;
             const water = Number(dataToSet.totalWaterGlasses) || 0;
-            const age = dataToSet.appAge !== undefined 
-                ? Number(dataToSet.appAge) 
-                : (dataToSet.createdAt ? Math.floor((new Date().getTime() - new Date(dataToSet.createdAt).getTime()) / 86400000) : 0);
+            const age = dataToSet.appAge !== undefined
+                ? Number(dataToSet.appAge)
+                : (dataToSet.createdAt ? Math.floor((Date.now() - new Date(dataToSet.createdAt).getTime()) / 86400000) : 0);
 
-            // Compute tenure formula baseline for legitimate coins
-            const tenureCoins = 1000 + (tasksDone * 250) + (water * 500) + (streak * 1000) + (age * 200);
+            const tenureCoins = computeTenureCoinsBaseline(tasksDone, water, streak, age);
 
-            const isTargetAccount = 
-                (dataToSet.email && dataToSet.email.toLowerCase() === 'shyamp028@gmail.com') ||
-                (user.email && user.email.toLowerCase() === 'shyamp028@gmail.com') ||
-                (dataToSet.displayName && dataToSet.displayName.toLowerCase().includes('surinder malhi')) ||
-                (user.displayName && user.displayName.toLowerCase().includes('surinder malhi')) ||
+            const isTargetAccount =
+                dataToSet.email?.toLowerCase() === 'shyamp028@gmail.com' ||
+                user.email?.toLowerCase() === 'shyamp028@gmail.com' ||
+                dataToSet.displayName?.toLowerCase().includes('surinder malhi') ||
+                user.displayName?.toLowerCase().includes('surinder malhi') ||
                 (age > 3 && (tasksDone > 5 || streak > 1));
 
             const legitimateCoins = Math.max(maxStoredCoins, isTargetAccount ? tenureCoins : 0);
 
-            if (
-                dataToSet.slakeCoins !== legitimateCoins ||
-                dataToSet.slakeCredits !== legitimateCoins ||
-                dataToSet.slakeBalance !== legitimateCoins ||
-                dataToSet.coins !== legitimateCoins
-            ) {
-                dataToSet.slakeCoins = legitimateCoins;
-                dataToSet.slakeCredits = legitimateCoins;
-                dataToSet.slakeBalance = legitimateCoins;
-                dataToSet.coins = legitimateCoins;
-
+            if (!areCoinFieldsSynced(dataToSet, legitimateCoins)) {
+                const syncedCoins = coinFieldsUpdate(legitimateCoins);
+                Object.assign(dataToSet, syncedCoins);
                 if (!isOffline && isSyncEnabled) {
-                    try {
-                        updateDoc(profileRef, {
-                            slakeCoins: legitimateCoins,
-                            slakeCredits: legitimateCoins,
-                            slakeBalance: legitimateCoins,
-                            coins: legitimateCoins,
-                        }).catch(e => console.warn("Self-healing profile coin write ignored:", e));
-                    } catch (e) {
-                        console.warn("Self-healing profile coin write error:", e);
-                    }
+                    updateDoc(profileRef, syncedCoins).catch(e => console.warn("Self-healing profile coin write ignored:", e));
                 }
             }
             let detectedTz: string | undefined;
@@ -449,61 +419,26 @@ export function ProfileProvider({ children }: { children: ReactNode }) {
   }, [user, isOffline, isSyncEnabled]);
 
 
-    const setProfile = useCallback(async (newProfile: ProfileType) => {
-    if (!user) return;
-    if (profile === newProfile) return;
-    
-    // Immediate local state update for UI responsiveness
+  const setProfile = useCallback(async (newProfile: ProfileType) => {
+    if (!user || profile === newProfile) return;
+    let nextState: UserProfile | null = null;
     setProfileData(prev => {
-        const base = prev || { userId: user.uid, daysOff: [], customProfessions: [], routineVersions: {} };
-        const updated = { ...base, profile: newProfile };
-        
-        try {
-            localStorage.setItem(`user-profile_${user.uid}`, JSON.stringify(updated));
-        } catch(e) { console.warn("Could not access localStorage for profile"); }
-        
-        return updated;
+      const base = prev || { userId: user.uid, daysOff: [], customProfessions: [], routineVersions: {} };
+      nextState = { ...base, profile: newProfile };
+      return nextState;
     });
+    await persistProfilePatch({ profile: newProfile }, nextState, () => initializeUserTasks(user.uid, newProfile));
+  }, [user, profile, persistProfilePatch, initializeUserTasks]);
 
-    const offlineNow = isOffline || (typeof navigator !== 'undefined' && !navigator.onLine);
-    if (user && !offlineNow && isSyncEnabled) {
-        try {
-            const profileRef = doc(db, 'users', user.uid);
-            await updateDoc(profileRef, { profile: newProfile });
-            await initializeUserTasks(user.uid, newProfile);
-            return;
-        } catch (error) {
-            console.warn("Set profile queued for offline sync:", error);
-        }
-    }
-    if (user && isSyncEnabled) {
-        enqueueOfflineMutation(user.uid, { type: 'PROFILE_PATCH', data: { profile: newProfile } });
-    }
-  }, [user, isOffline, isSyncEnabled, profile, profileData, initializeUserTasks]);
-  
   const setDaysOff = useCallback(async (newDaysOff: Day[]) => {
-     if (!user) return;
-    const updatedData: UserProfile = { ...(profileData || { userId: user.uid, profile: 'General', customProfessions: [], routineVersions: {} }), daysOff: newDaysOff };
+    if (!user) return;
+    const updatedData: UserProfile = {
+      ...(profileData || { userId: user.uid, profile: 'General', customProfessions: [], routineVersions: {} }),
+      daysOff: newDaysOff,
+    };
     setProfileData(updatedData);
-
-     try {
-        localStorage.setItem(`user-profile_${user.uid}`, JSON.stringify(updatedData));
-    } catch(e) { console.warn("Could not access localStorage for profile"); }
-
-    const offlineNow = isOffline || (typeof navigator !== 'undefined' && !navigator.onLine);
-    if (user && !offlineNow && isSyncEnabled) {
-        try {
-            const profileRef = doc(db, 'users', user.uid);
-            await updateDoc(profileRef, { daysOff: newDaysOff });
-            return;
-        } catch (error) {
-            console.warn("Set days off queued for offline sync:", error);
-        }
-    }
-    if (user && isSyncEnabled) {
-        enqueueOfflineMutation(user.uid, { type: 'PROFILE_PATCH', data: { daysOff: newDaysOff } });
-    }
-  }, [user, isOffline, isSyncEnabled, profileData]);
+    await persistProfilePatch({ daysOff: newDaysOff }, updatedData);
+  }, [user, profileData, persistProfilePatch]);
 
   const deleteCustomProfession = useCallback(async (professionName: string) => {
     if (!user || isOffline || !isSyncEnabled) return;

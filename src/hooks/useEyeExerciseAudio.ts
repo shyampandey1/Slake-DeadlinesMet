@@ -1,6 +1,26 @@
 "use client";
 
-import { useEffect, useRef, useCallback } from "react";
+import { useCallback } from "react";
+import { closeAudioContext, createAudioContextWithGain, useSynthInstance } from "@/lib/audioSynthBase";
+
+interface EyeCueSpec {
+  baseFreq: number;
+  duration: number;
+  ramps?: Array<[number, number]>;
+  pan?: number | Array<[number, number, "set" | "linear"]>;
+  drone?: boolean;
+}
+
+const EYE_CUE_SPECS: Record<string, EyeCueSpec> = {
+  "look-up": { baseFreq: 576, duration: 1.2, ramps: [[1.25, 0.6]] },
+  "look-down": { baseFreq: 384, duration: 1.2, ramps: [[0.8, 0.6]] },
+  "look-left": { baseFreq: 432, duration: 1.1, pan: -0.85 },
+  "look-right": { baseFreq: 432, duration: 1.1, pan: 0.85 },
+  roll: { baseFreq: 432, duration: 1.6, pan: [[-0.8, 0, "set"], [0.8, 0.7, "linear"], [-0.8, 1.4, "linear"]] },
+  "close-eyes": { baseFreq: 216, duration: 2.0, drone: true },
+  blink: { baseFreq: 648, duration: 0.55, ramps: [[1.1, 0.08]] },
+  "focus-near-far": { baseFreq: 324, duration: 1.5, ramps: [[1.5, 0.5], [1, 1.2]] },
+};
 
 class EyeExerciseSynth {
   private ctx: AudioContext | null = null;
@@ -8,122 +28,63 @@ class EyeExerciseSynth {
   private droneOsc: OscillatorNode | null = null;
   private droneGain: GainNode | null = null;
 
-  constructor() {}
-
   init() {
     if (this.ctx) return;
-    try {
-      const AudioContextClass = window.AudioContext || (window as any).webkitAudioContext;
-      this.ctx = new AudioContextClass();
-      this.masterGain = this.ctx.createGain();
-      this.masterGain.gain.value = 0.85; // elegant volume (further increased for maximum clarity)
-      this.masterGain.connect(this.ctx.destination);
-    } catch (e) {
-      console.warn("Failed to initialize EyeExerciseSynth AudioContext:", e);
+    const created = createAudioContextWithGain(0.85, "EyeExerciseSynth");
+    if (created) {
+      this.ctx = created.ctx;
+      this.masterGain = created.masterGain;
     }
   }
 
   playChime(type: string) {
     this.init();
     if (!this.ctx || this.ctx.state === "suspended") return;
-
     this.stopDrone();
 
     try {
       const time = this.ctx.currentTime;
+      const spec = EYE_CUE_SPECS[type];
+      const baseFreq = spec?.baseFreq ?? 432;
+      const duration = spec?.duration ?? 1.4;
+      const panner = typeof this.ctx.createStereoPanner === "function" ? this.ctx.createStereoPanner() : null;
+
       const osc = this.ctx.createOscillator();
       const gain = this.ctx.createGain();
-      let panner: StereoPannerNode | null = null;
+      osc.type = "sine";
+      osc.frequency.setValueAtTime(baseFreq, time);
+      spec?.ramps?.forEach(([mult, offset]) => osc.frequency.exponentialRampToValueAtTime(baseFreq * mult, time + offset));
 
-      if (typeof this.ctx.createStereoPanner === 'function') {
-        panner = this.ctx.createStereoPanner();
-      }
-
-      let duration = 1.4;
-      let baseFreq = 432; // Healing A 432Hz tuning reference
-
-      if (type === "look-up") {
-        baseFreq = 576; // D5 - gentle ascending harmonic
-        osc.type = "sine";
-        osc.frequency.setValueAtTime(baseFreq, time);
-        osc.frequency.exponentialRampToValueAtTime(baseFreq * 1.25, time + 0.6);
-        duration = 1.2;
-      } else if (type === "look-down") {
-        baseFreq = 384; // G4 - grounding descending tone
-        osc.type = "sine";
-        osc.frequency.setValueAtTime(baseFreq, time);
-        osc.frequency.exponentialRampToValueAtTime(baseFreq * 0.8, time + 0.6);
-        duration = 1.2;
-      } else if (type === "look-left") {
-        baseFreq = 432; // A4
-        osc.type = "sine";
-        osc.frequency.setValueAtTime(baseFreq, time);
-        if (panner) panner.pan.setValueAtTime(-0.85, time);
-        duration = 1.1;
-      } else if (type === "look-right") {
-        baseFreq = 432; // A4
-        osc.type = "sine";
-        osc.frequency.setValueAtTime(baseFreq, time);
-        if (panner) panner.pan.setValueAtTime(0.85, time);
-        duration = 1.1;
-      } else if (type === "roll") {
-        baseFreq = 432;
-        osc.type = "sine";
-        osc.frequency.setValueAtTime(baseFreq, time);
-        // Circular swirling stereo pan & subtle pitch glide
-        if (panner) {
-          panner.pan.setValueAtTime(-0.8, time);
-          panner.pan.linearRampToValueAtTime(0.8, time + 0.7);
-          panner.pan.linearRampToValueAtTime(-0.8, time + 1.4);
+      if (panner && spec?.pan !== undefined) {
+        if (typeof spec.pan === "number") {
+          panner.pan.setValueAtTime(spec.pan, time);
+        } else {
+          spec.pan.forEach(([val, offset, mode]) =>
+            mode === "set" ? panner.pan.setValueAtTime(val, time + offset) : panner.pan.linearRampToValueAtTime(val, time + offset)
+          );
         }
-        duration = 1.6;
-      } else if (type === "close-eyes") {
-        baseFreq = 216; // Deep soothing sub-harmonic
-        osc.type = "sine";
-        osc.frequency.setValueAtTime(baseFreq, time);
-        duration = 2.0;
-        this.startDrone();
-      } else if (type === "blink") {
-        baseFreq = 648; // Crisp delicate water-droplet chime
-        osc.type = "sine";
-        osc.frequency.setValueAtTime(baseFreq, time);
-        osc.frequency.exponentialRampToValueAtTime(baseFreq * 1.1, time + 0.08);
-        duration = 0.55;
-      } else if (type === "focus-near-far") {
-        baseFreq = 324;
-        osc.type = "sine";
-        osc.frequency.setValueAtTime(baseFreq, time);
-        osc.frequency.exponentialRampToValueAtTime(baseFreq * 1.5, time + 0.5);
-        osc.frequency.exponentialRampToValueAtTime(baseFreq, time + 1.2);
-        duration = 1.5;
       }
+      if (spec?.drone) this.startDrone();
 
-      // Add harmonic overtone oscillator for authentic singing bowl / crystal chime shimmer
       const overtone = this.ctx.createOscillator();
       const overtoneGain = this.ctx.createGain();
       overtone.type = "sine";
-      overtone.frequency.setValueAtTime(baseFreq * 2.01, time); // warm natural detuned octave
+      overtone.frequency.setValueAtTime(baseFreq * 2.01, time);
 
       gain.gain.setValueAtTime(0.001, time);
-      gain.gain.exponentialRampToValueAtTime(0.25, time + 0.05); // soft velvet attack
-      gain.gain.exponentialRampToValueAtTime(0.0001, time + duration); // long acoustic decay
+      gain.gain.exponentialRampToValueAtTime(0.25, time + 0.05);
+      gain.gain.exponentialRampToValueAtTime(0.0001, time + duration);
 
       overtoneGain.gain.setValueAtTime(0.001, time);
       overtoneGain.gain.exponentialRampToValueAtTime(0.08, time + 0.03);
-      overtoneGain.gain.exponentialRampToValueAtTime(0.0001, time + (duration * 0.7));
+      overtoneGain.gain.exponentialRampToValueAtTime(0.0001, time + duration * 0.7);
 
-      if (panner) {
-        osc.connect(gain);
-        overtone.connect(overtoneGain);
-        gain.connect(panner);
-        overtoneGain.connect(panner);
-        panner.connect(this.masterGain!);
-      } else {
-        osc.connect(gain);
-        overtone.connect(overtoneGain);
-        gain.connect(this.masterGain!);
-        overtoneGain.connect(this.masterGain!);
-      }
+      const dest: AudioNode = panner || this.masterGain!;
+      osc.connect(gain);
+      overtone.connect(overtoneGain);
+      gain.connect(dest);
+      overtoneGain.connect(dest);
+      if (panner) panner.connect(this.masterGain!);
 
       osc.start(time);
       overtone.start(time);
@@ -140,16 +101,12 @@ class EyeExerciseSynth {
       const time = this.ctx.currentTime;
       this.droneOsc = this.ctx.createOscillator();
       this.droneGain = this.ctx.createGain();
-
       this.droneOsc.type = "sine";
-      this.droneOsc.frequency.setValueAtTime(144, time); // 144Hz warm restorative alpha frequency
-      
+      this.droneOsc.frequency.setValueAtTime(144, time);
       this.droneGain.gain.setValueAtTime(0.001, time);
       this.droneGain.gain.linearRampToValueAtTime(0.18, time + 1.2);
-
       this.droneOsc.connect(this.droneGain);
       this.droneGain.connect(this.masterGain!);
-
       this.droneOsc.start(time);
     } catch (e) {
       console.warn("Failed to start drone:", e);
@@ -157,71 +114,31 @@ class EyeExerciseSynth {
   }
 
   stopDrone() {
-    if (this.droneOsc && this.droneGain && this.ctx) {
-      try {
-        const time = this.ctx.currentTime;
-        this.droneGain.gain.cancelScheduledValues(time);
-        this.droneGain.gain.setValueAtTime(this.droneGain.gain.value, time);
-        this.droneGain.gain.linearRampToValueAtTime(0.001, time + 0.3);
-        
-        const oscToStop = this.droneOsc;
-        setTimeout(() => {
-          try {
-            oscToStop.stop();
-          } catch(e) {}
-        }, 350);
-      } catch (e) {}
-      this.droneOsc = null;
-      this.droneGain = null;
-    }
+    if (!this.droneOsc || !this.droneGain || !this.ctx) return;
+    try {
+      const time = this.ctx.currentTime;
+      this.droneGain.gain.cancelScheduledValues(time);
+      this.droneGain.gain.setValueAtTime(this.droneGain.gain.value, time);
+      this.droneGain.gain.linearRampToValueAtTime(0.001, time + 0.3);
+      const oscToStop = this.droneOsc;
+      setTimeout(() => { try { oscToStop.stop(); } catch {} }, 350);
+    } catch {}
+    this.droneOsc = null;
+    this.droneGain = null;
   }
 
   stop() {
     this.stopDrone();
-    if (this.ctx) {
-      try {
-        this.ctx.close();
-      } catch (e) { }
-      this.ctx = null;
-    }
+    closeAudioContext(this.ctx);
+    this.ctx = null;
   }
 }
 
+const createEyeSynth = () => new EyeExerciseSynth();
+
 export function useEyeExerciseAudio() {
-  const synthRef = useRef<EyeExerciseSynth | null>(null);
-
-  const initEyeAudio = useCallback(() => {
-    if (!synthRef.current) {
-      synthRef.current = new EyeExerciseSynth();
-    }
-    synthRef.current.init();
-  }, []);
-
-  const playEyeChime = useCallback((type: string) => {
-    if (!synthRef.current) {
-      synthRef.current = new EyeExerciseSynth();
-    }
-    synthRef.current.playChime(type);
-  }, []);
-
-  const stopEyeAudio = useCallback(() => {
-    if (synthRef.current) {
-      synthRef.current.stop();
-      synthRef.current = null;
-    }
-  }, []);
-
-  useEffect(() => {
-    return () => {
-      if (synthRef.current) {
-        synthRef.current.stop();
-      }
-    };
-  }, []);
-
-  return {
-    initEyeAudio,
-    playEyeChime,
-    stopEyeAudio,
-  };
+  const { getSynth, stopSynth } = useSynthInstance(createEyeSynth);
+  const initEyeAudio = useCallback(() => getSynth().init(), [getSynth]);
+  const playEyeChime = useCallback((type: string) => getSynth().playChime(type), [getSynth]);
+  return { initEyeAudio, playEyeChime, stopEyeAudio: stopSynth };
 }

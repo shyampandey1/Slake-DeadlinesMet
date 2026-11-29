@@ -21,29 +21,18 @@ import { db } from "@/lib/firebase";
 import { collection, query, onSnapshot, orderBy, limit } from "firebase/firestore";
 import type { UserProfile } from "@/types";
 import { RedemptionModal, RedemptionPayload } from "./rewards/RedemptionModal";
+import { coinFieldsUpdate, computeTaskStats, getUserCoins } from "@/lib/userMetrics";
 
 export function RewardsContent() {
   const { profileData, updateUserProfileData } = useProfile();
   const { user } = useAuth();
   const router = useRouter();
   
-  const currentCoins = Math.max(
-    Number(profileData?.slakeCoins) || 0,
-    Number(profileData?.slakeCredits) || 0,
-    Number(profileData?.coins) || 0,
-    Number(profileData?.slakeBalance) || 0
-  );
+  const currentCoins = getUserCoins(profileData);
   const [credits, setCredits] = useState(currentCoins);
   
   useEffect(() => {
-    if (profileData) {
-      setCredits(Math.max(
-        Number(profileData.slakeCoins) || 0,
-        Number(profileData.slakeCredits) || 0,
-        Number(profileData.coins) || 0,
-        Number(profileData.slakeBalance) || 0
-      ));
-    }
+    if (profileData) setCredits(getUserCoins(profileData));
   }, [profileData?.slakeCoins, profileData?.slakeCredits, profileData?.coins, profileData?.slakeBalance]);
 
   const userCurrency = (profileData?.currency || "INR").toUpperCase();
@@ -63,67 +52,36 @@ export function RewardsContent() {
   const [auditPendingMessage, setAuditPendingMessage] = useState<string | null>(null);
 
   useEffect(() => {
+     const mapSnapshot = (snapshot: any) => {
+       const members = snapshot.docs.map((doc: any) => {
+         const data = doc.data() as UserProfile;
+         const uid = data.userId || doc.id;
+         return {
+           id: uid,
+           name: data.displayName || "Anonymous Reformer",
+           avatar: data.displayPicture || `https://api.dicebear.com/9.x/avataaars/svg?seed=${uid}`,
+           streak: data.streak?.currentStreak || 0,
+           coins: getUserCoins(data),
+           daysElapsed: data.streak?.highestStreak || 0,
+           certificates: Math.floor((data.streak?.highestStreak || 0) / 3) + Math.floor(((data as any).totalTasks || 0) / 10),
+           city: data.region?.includes('/') ? data.region.split('/').reverse()[0].replace('_', ' ') : (data.region || "Global"),
+           routine: data.profile || "General",
+           isMe: uid === profileData?.userId,
+         };
+       });
+       members.sort((a: any, b: any) => b.coins - a.coins || b.streak - a.streak);
+       setLiveLeaderboard(members);
+     };
+
      let unsubscribeInner: (() => void) | null = null;
      const q = query(collection(db, "users"), orderBy("slakeCoins", "desc"), limit(50));
-     const unsubscribe = onSnapshot(q, (snapshot) => {
-         const members: any[] = [];
-         snapshot.forEach(doc => {
-             const data = doc.data() as UserProfile;
-             const uid = data.userId || doc.id;
-             members.push({
-                 id: uid,
-                 name: data.displayName || "Anonymous Reformer",
-                 avatar: data.displayPicture || `https://api.dicebear.com/9.x/avataaars/svg?seed=${uid}`,
-                 streak: data.streak?.currentStreak || 0,
-                 coins: Math.max(
-                     Number((data as any).slakeCoins) || 0,
-                     Number(data.slakeCredits) || 0,
-                     Number(data.coins) || 0,
-                     Number((data as any).slakeBalance) || 0
-                 ),
-                 daysElapsed: data.streak?.highestStreak || 0,
-                 certificates: Math.floor((data.streak?.highestStreak || 0) / 3) + Math.floor(((data as any).totalTasks || 0) / 10),
-                 city: data.region?.includes('/') ? data.region.split('/').reverse()[0].replace('_', ' ') : (data.region || "Global"),
-                 routine: data.profile || "General",
-                 isMe: uid === profileData?.userId
-             });
-         });
-         members.sort((a, b) => b.coins - a.coins || b.streak - a.streak);
-         setLiveLeaderboard(members);
-     }, (err) => {
-         console.warn("Live leaderboard ordered query error (falling back to unindexed query):", err);
-         const fallbackQ = query(collection(db, "users"), limit(50));
-         unsubscribeInner = onSnapshot(fallbackQ, (snapshot) => {
-             const members: any[] = [];
-             snapshot.forEach(doc => {
-                 const data = doc.data() as UserProfile;
-                 const uid = data.userId || doc.id;
-                 members.push({
-                     id: uid,
-                     name: data.displayName || "Anonymous Reformer",
-                     avatar: data.displayPicture || `https://api.dicebear.com/9.x/avataaars/svg?seed=${uid}`,
-                     streak: data.streak?.currentStreak || 0,
-                     coins: Math.max(
-                         Number((data as any).slakeCoins) || 0,
-                         Number(data.slakeCredits) || 0,
-                         Number(data.coins) || 0,
-                         Number((data as any).slakeBalance) || 0
-                     ),
-                     daysElapsed: data.streak?.highestStreak || 0,
-                     certificates: Math.floor((data.streak?.highestStreak || 0) / 3) + Math.floor(((data as any).totalTasks || 0) / 10),
-                     city: data.region?.includes('/') ? data.region.split('/').reverse()[0].replace('_', ' ') : (data.region || "Global"),
-                     routine: data.profile || "General",
-                     isMe: uid === profileData?.userId
-                 });
-             });
-             members.sort((a, b) => b.coins - a.coins || b.streak - a.streak);
-             setLiveLeaderboard(members);
-         });
+     const unsubscribe = onSnapshot(q, mapSnapshot, (err) => {
+       console.warn("Live leaderboard ordered query error (falling back to unindexed query):", err);
+       unsubscribeInner = onSnapshot(query(collection(db, "users"), limit(50)), mapSnapshot);
      });
-     
      return () => {
-         unsubscribe();
-         if (unsubscribeInner) unsubscribeInner();
+       unsubscribe();
+       if (unsubscribeInner) unsubscribeInner();
      };
   }, [profileData?.userId]);
 
@@ -137,34 +95,13 @@ export function RewardsContent() {
     { id: 7, name: "Ethereum (INR 500)", desc: "5M Coins redeemed to ₹500 ETH", credits: 5000000, img: "Ξ" },
   ];
 
-  const activeDates = new Set<string>();
-  tasks.filter(t => t.completed).forEach(t => {
-      if (t.createdAt) activeDates.add(new Date(t.createdAt).toISOString().split('T')[0]);
-  });
-  const dates = Array.from(activeDates).sort((a,b) => b.localeCompare(a));
-  
-  let highestStreakLocal = profileData?.streak?.highestStreak || 1;
-  if (dates.length > 0) {
-      let computedHighestStreak = 1;
-      let tempStreak = 1;
-      for (let i = 0; i < dates.length - 1; i++) {
-          const diffTime = new Date(dates[i]).getTime() - new Date(dates[i+1]).getTime();
-          if (Math.abs(diffTime - 86400000) < 3600000) { 
-              tempStreak++;
-              if (tempStreak > computedHighestStreak) computedHighestStreak = tempStreak;
-          } else {
-              tempStreak = 1;
-          }
-      }
-      highestStreakLocal = Math.max(highestStreakLocal, computedHighestStreak);
-  }
-  const highestStreak = highestStreakLocal;
-  
-  const waterGlasses = tasks.filter(t => t.completed && t.name.toLowerCase().includes('water')).length;
+  const taskStats = computeTaskStats(tasks);
+  const highestStreak = Math.max(profileData?.streak?.highestStreak || 1, taskStats.highestStreak);
+  const waterGlasses = taskStats.totalWaterGlasses;
   const emailsChecked = tasks.filter(t => t.completed && t.name.toLowerCase().includes('mail')).length;
   const mealsLogged = tasks.filter(t => t.completed && ['breakfast', 'lunch', 'dinner', 'snack'].some(m => t.name.toLowerCase().includes(m))).length;
   const workouts = tasks.filter(t => t.completed && ['workout', 'exercise', 'gym'].some(w => t.name.toLowerCase().includes(w))).length;
-  const totalAllTasks = tasks.filter(t => t.completed).length;
+  const totalAllTasks = taskStats.totalTasks;
   const appAgeDays = (profileData as any)?.appAge || 0;
 
   const certificates = [
@@ -336,12 +273,7 @@ export function RewardsContent() {
               const newBalance = Math.max(0, credits - selectedReward.credits);
               setCredits(newBalance);
               const userRef = doc(db, "users", user.uid);
-              await setDoc(userRef, {
-                  slakeCoins: increment(-selectedReward.credits),
-                  slakeCredits: increment(-selectedReward.credits),
-                  slakeBalance: increment(-selectedReward.credits),
-                  coins: increment(-selectedReward.credits)
-              }, { merge: true });
+              await setDoc(userRef, coinFieldsUpdate(increment(-selectedReward.credits)), { merge: true });
               setRedemptionSuccess(true);
               setTimeout(() => {
                   setRedemptionModalOpen(false);
@@ -419,42 +351,20 @@ export function RewardsContent() {
                     <Card className="bg-card/40 border-white/5 backdrop-blur-md shadow-lg rounded-2xl hover:border-white/10 transition-all duration-300">
                         <CardHeader className="pb-3"><CardTitle className="flex items-center gap-2 text-base"><Award className="w-5 h-5 text-yellow-500" /> Quick Stats</CardTitle></CardHeader>
                         <CardContent className="grid grid-cols-2 gap-4">
-                            <div className="bg-muted/30 p-3 rounded-xl flex items-center justify-between gap-2 border border-white/5 hover:bg-muted/40 transition-all">
-                                <div className="space-y-1 min-w-0">
-                                    <p className="text-[10px] text-muted-foreground font-black uppercase tracking-wider truncate">Tasks Done</p>
-                                    <p className="text-xl font-black text-white">{totalAllTasks}</p>
+                            {[
+                                { label: 'Tasks Done', val: totalAllTasks, textCls: 'text-white', badgeCls: 'bg-green-500/10 text-green-500 border-green-500/20', Icon: CheckCircle2 },
+                                { label: 'Hydration', val: waterGlasses, textCls: 'text-blue-400', badgeCls: 'bg-blue-500/10 text-blue-400 border-blue-500/20', Icon: Droplet },
+                                { label: 'Days Active', val: appAgeDays, textCls: 'text-purple-400', badgeCls: 'bg-purple-500/10 text-purple-400 border-purple-500/20', Icon: Zap },
+                                { label: 'Badges', val: certificates.filter(c => c.progress >= 100).length, textCls: 'text-yellow-500', badgeCls: 'bg-yellow-500/10 text-yellow-500 border-yellow-500/20', Icon: Trophy },
+                            ].map(({ label, val, textCls, badgeCls, Icon }) => (
+                                <div key={label} className="bg-muted/30 p-3 rounded-xl flex items-center justify-between gap-2 border border-white/5 hover:bg-muted/40 transition-all">
+                                    <div className="space-y-1 min-w-0">
+                                        <p className="text-[10px] text-muted-foreground font-black uppercase tracking-wider truncate">{label}</p>
+                                        <p className={`text-xl font-black ${textCls}`}>{val}</p>
+                                    </div>
+                                    <div className={`p-2 rounded-lg border flex-shrink-0 ${badgeCls}`}><Icon className="w-4 h-4" /></div>
                                 </div>
-                                <div className="p-2 rounded-lg bg-green-500/10 text-green-500 border border-green-500/20 flex-shrink-0">
-                                    <CheckCircle2 className="w-4 h-4" />
-                                </div>
-                            </div>
-                            <div className="bg-muted/30 p-3 rounded-xl flex items-center justify-between gap-2 border border-white/5 hover:bg-muted/40 transition-all">
-                                <div className="space-y-1 min-w-0">
-                                    <p className="text-[10px] text-muted-foreground font-black uppercase tracking-wider truncate">Hydration</p>
-                                    <p className="text-xl font-black text-blue-400">{waterGlasses}</p>
-                                </div>
-                                <div className="p-2 rounded-lg bg-blue-500/10 text-blue-400 border border-blue-500/20 flex-shrink-0">
-                                    <Droplet className="w-4 h-4" />
-                                </div>
-                            </div>
-                            <div className="bg-muted/30 p-3 rounded-xl flex items-center justify-between gap-2 border border-white/5 hover:bg-muted/40 transition-all">
-                                <div className="space-y-1 min-w-0">
-                                    <p className="text-[10px] text-muted-foreground font-black uppercase tracking-wider truncate">Days Active</p>
-                                    <p className="text-xl font-black text-purple-400">{appAgeDays}</p>
-                                </div>
-                                <div className="p-2 rounded-lg bg-purple-500/10 text-purple-400 border border-purple-500/20 flex-shrink-0">
-                                    <Zap className="w-4 h-4" />
-                                </div>
-                            </div>
-                            <div className="bg-muted/30 p-3 rounded-xl flex items-center justify-between gap-2 border border-white/5 hover:bg-muted/40 transition-all">
-                                <div className="space-y-1 min-w-0">
-                                    <p className="text-[10px] text-muted-foreground font-black uppercase tracking-wider truncate">Badges</p>
-                                    <p className="text-xl font-black text-yellow-500">{certificates.filter(c => c.progress >= 100).length}</p>
-                                </div>
-                                <div className="p-2 rounded-lg bg-yellow-500/10 text-yellow-500 border border-yellow-500/20 flex-shrink-0">
-                                    <Trophy className="w-4 h-4" />
-                                </div>
-                            </div>
+                            ))}
                         </CardContent>
                     </Card>
                 </div>

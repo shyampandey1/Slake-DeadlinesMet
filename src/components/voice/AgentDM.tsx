@@ -34,45 +34,19 @@ import {
   DAILY_LIFE_CATALOG,
   DAILY_LIFE_DOMAIN_GROUPS,
   DailyLifeDomainGroup,
-  DailyLifeTaskSpec,
   findCatalogTaskById,
   searchDailyLifeCatalog,
+  buildCatalogIntentPayload,
 } from "@/config/dailyLifeCatalog";
 import { getTaskIcon } from "@/lib/iconMap";
-import type { VoiceIntentPayload } from "@/types/voice";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
 import { ScrollArea } from "@/components/ui/scroll-area";
 
-function buildIntentFromCatalogSpec(spec: DailyLifeTaskSpec): VoiceIntentPayload {
-  const firstUtterance = spec.utterances[0] || "";
-  const override = spec.utteranceActionOverrides?.[firstUtterance.toLowerCase()];
-  const hasDuration = spec.durationMinutes > 0;
-
-  return {
-    taskId: spec.taskId,
-    domainGroup: spec.domainGroup,
-    action: spec.intent,
-    actionType: override?.actionType || spec.actionType,
-    taskName:
-      spec.intent === "TASK_CREATE" || spec.intent === "TASK_LOG_QUICK"
-        ? spec.taskTitle
-        : undefined,
-    category: spec.category,
-    durationMinutes: spec.durationMinutes,
-    durationSeconds: hasDuration ? spec.durationMinutes * 60 : undefined,
-    coinsAwarded: spec.coinsAwarded,
-    earnedCoins: spec.coinsAwarded,
-    extendMinutes: spec.actionType === "EXTEND" ? spec.durationMinutes : undefined,
-    intervalMinutes: spec.actionType === "SET_INTERVAL" ? spec.durationMinutes : undefined,
-    sensorType: override?.sensorType,
-    sensorState: override?.sensorState,
-    speechFeedback: spec.speechFeedback,
-    confidence: 1.0,
-  };
-}
+const toCatalogIntent = (spec: Parameters<typeof buildCatalogIntentPayload>[0]) =>
+  buildCatalogIntentPayload(spec, {}, { applyFirstUtteranceOverride: true, confidence: 1.0 });
 
 export default function AgentDM() {
   const [modalOpen, setModalOpen] = useState(false);
@@ -172,6 +146,19 @@ export default function AgentDM() {
     waveformFrequencies && waveformFrequencies.length === 16
       ? waveformFrequencies
       : new Array(16).fill(0);
+
+  // Reusable 16-bin audio-reactive waveform equalizer
+  const WaveformBars = () => (
+    <div className="flex items-center gap-[2.5px] h-5 px-1">
+      {activeFrequencies.map((freq, idx) => (
+        <div
+          key={idx}
+          style={{ height: Math.max(4, Math.min(22, Math.round(freq * 22))) + "px" }}
+          className="w-[2.5px] bg-gradient-to-t from-primary to-amber-300 rounded-full transition-[height] duration-75 ease-out shadow-[0_0_8px_rgba(245,197,66,0.5)]"
+        />
+      ))}
+    </div>
+  );
 
   if (!isOpen) {
     return null;
@@ -288,18 +275,7 @@ export default function AgentDM() {
                       )}
                     </span>
                     {/* Real-time 16-bin Audio-Reactive Waveform Equalizer */}
-                    <div className="flex items-center gap-[2.5px] h-5 px-1">
-                      {activeFrequencies.map((freq, idx) => {
-                        const barHeight = Math.max(4, Math.min(22, Math.round(freq * 22)));
-                        return (
-                          <div
-                            key={idx}
-                            style={{ height: barHeight + "px" }}
-                            className="w-[2.5px] bg-gradient-to-t from-primary to-amber-300 rounded-full transition-[height] duration-75 ease-out shadow-[0_0_8px_rgba(245,197,66,0.5)]"
-                          />
-                        );
-                      })}
-                    </div>
+                    <WaveformBars />
                   </div>
                 )}
 
@@ -320,18 +296,7 @@ export default function AgentDM() {
                     <span className="text-xs font-bold text-amber-300 font-mono tracking-wide">
                       Agent DM
                     </span>
-                    <div className="flex items-center gap-[2.5px] h-5 px-1">
-                      {activeFrequencies.map((freq, idx) => {
-                        const barHeight = Math.max(4, Math.min(22, Math.round(freq * 22)));
-                        return (
-                          <div
-                            key={idx}
-                            style={{ height: barHeight + "px" }}
-                            className="w-[2.5px] bg-gradient-to-t from-primary to-amber-300 rounded-full transition-[height] duration-75 ease-out shadow-[0_0_8px_rgba(245,197,66,0.5)]"
-                          />
-                        );
-                      })}
-                    </div>
+                    <WaveformBars />
                   </div>
                 )}
               </div>
@@ -470,7 +435,7 @@ export default function AgentDM() {
                   if (directById) {
                     setNlQuery("");
                     setModalOpen(false);
-                    await executeIntent(buildIntentFromCatalogSpec(directById));
+                    await executeIntent(toCatalogIntent(directById));
                     return;
                   }
 
@@ -655,7 +620,7 @@ export default function AgentDM() {
                           onClick={() => {
                             setNlQuery("");
                             setModalOpen(false);
-                            executeIntent(buildIntentFromCatalogSpec(item));
+                            executeIntent(toCatalogIntent(item));
                           }}
                           className="w-full flex items-center justify-between gap-2.5 px-3 py-2 rounded-xl bg-white/[0.03] hover:bg-primary/15 border border-white/10 hover:border-primary/40 text-left transition-all group"
                         >

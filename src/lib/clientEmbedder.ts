@@ -1,10 +1,11 @@
 "use client";
 
 import {
-  initWasmSemanticEngine,
   wasmBatchCosineSimilarity,
   wasmComputeDeterministicVector,
-} from './wasmSemantic';
+  wasmCosineSimilarity,
+  wasmNormalizeVector,
+} from './wasmCore';
 
 export type EmbeddingVector = number[];
 
@@ -153,8 +154,6 @@ class ClientEmbedderSingleton {
    */
   public preload(priority: 'low' | 'high' = 'low'): Promise<any> {
     if (typeof window === 'undefined') return Promise.resolve(null);
-
-    initWasmSemanticEngine().catch(() => {});
 
     if (this.status === 'ready' || this.status === 'fallback') {
       return Promise.resolve(this.workerPreloadPromise || this.extractorPromise);
@@ -340,6 +339,9 @@ class ClientEmbedderSingleton {
  * L2-normalizes a numeric vector so dot product equals cosine similarity.
  */
 export function normalizeVector(vec: number[]): EmbeddingVector {
+  const wasmOut = wasmNormalizeVector(vec);
+  if (wasmOut) return wasmOut;
+
   let sumSq = 0;
   for (let i = 0; i < vec.length; i++) {
     sumSq += vec[i] * vec[i];
@@ -357,6 +359,9 @@ export function normalizeVector(vec: number[]): EmbeddingVector {
  * Computes cosine similarity between two vectors in [-1, 1].
  */
 export function cosineSimilarity(vecA: ArrayLike<number>, vecB: ArrayLike<number>): number {
+  const wasmSim = wasmCosineSimilarity(vecA, vecB);
+  if (wasmSim !== null) return wasmSim;
+
   const len = Math.min(vecA.length, vecB.length);
   if (len === 0) return 0;
 
@@ -379,7 +384,7 @@ export function cosineSimilarity(vecA: ArrayLike<number>, vecB: ArrayLike<number
 
 /**
  * Batch-scores a query vector against a flattened row-major Float32Array matrix (N x dim).
- * Uses the Rust/WASM `dm-semantic-wasm` engine when loaded, falling back to a tight Float32Array loop.
+ * Uses the Rust/WASM `dm-core-wasm` engine when loaded, falling back to a tight Float32Array loop.
  */
 export function batchCosineSimilarity(
   query: ArrayLike<number>,
@@ -390,11 +395,10 @@ export function batchCosineSimilarity(
     return new Float32Array(0);
   }
 
+  const wasmScores = wasmBatchCosineSimilarity(query, matrixFlat, dim);
+  if (wasmScores) return wasmScores;
+
   const queryF32 = query instanceof Float32Array ? query : Float32Array.from(query);
-  const wasmScores = wasmBatchCosineSimilarity(queryF32, matrixFlat, dim);
-  if (wasmScores) {
-    return wasmScores;
-  }
 
   const count = Math.floor(matrixFlat.length / dim);
   const scores = new Float32Array(count);
@@ -448,9 +452,7 @@ const DOMAIN_CONCEPT_CLUSTERS: string[][] = [
 
 export function computeDeterministicSemanticVector(text: string): EmbeddingVector {
   const wasmVec = wasmComputeDeterministicVector(text);
-  if (wasmVec && wasmVec.length === 128) {
-    return wasmVec;
-  }
+  if (wasmVec) return wasmVec;
 
   const dim = 128;
   const vec = new Array<number>(dim).fill(0);

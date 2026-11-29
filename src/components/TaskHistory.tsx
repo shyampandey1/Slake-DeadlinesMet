@@ -2,7 +2,7 @@
 "use client";
 
 import { useState, useMemo, useRef, useEffect } from "react";
-import { BookText, CheckCircle, Clock, Download, Droplets, FileDown, ImageDown, Play, ThumbsUp, X, Calendar as CalendarIcon, Wand2, Loader2, Sparkles, TrendingUp, Lightbulb, Target as TargetIcon, Dumbbell, BrainCircuit, ShowerHead, Palette, Laptop } from "lucide-react";
+import { BookText, CheckCircle, Clock, Download, Droplets, FileDown, ImageDown, Play, ThumbsUp, X, Calendar as CalendarIcon, Wand2, Loader2, Sparkles, TrendingUp, Lightbulb, Target as TargetIcon, Dumbbell, BrainCircuit, ShowerHead, Palette, Laptop, Search, Brain, Zap, Volume2 } from "lucide-react";
 import { format, isToday, isYesterday, parse, compareDesc, subDays, startOfMonth, endOfMonth, subMonths, startOfYear, endOfYear, isWithinInterval, startOfDay, endOfDay, subYears, differenceInDays } from "date-fns";
 import { useTasks } from "@/hooks/useFirestore";
 import { useRouter } from "next/navigation";
@@ -22,9 +22,8 @@ import { Calendar } from "@/components/ui/calendar";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import type { Task, ProfileType } from "@/types";
-import { cn } from "@/lib/utils";
+import { cn, formatDuration } from "@/lib/utils";
 import { Badge } from "./ui/badge";
-import { ChartContainer, ChartTooltip, ChartTooltipContent } from "./ui/chart";
 import { Separator } from "./ui/separator";
 import { getProductivityInsights, type ProductivityInsightsOutput } from "@/ai/flows/get-productivity-insights";
 import type { InsightsPayload } from "@/app/api/analytics/insights/route";
@@ -32,23 +31,7 @@ import { Input } from "./ui/input";
 import { backfillLogEmbeddings, searchLogsSemantic, type SearchResultLogRecord } from "@/lib/logVectorStore";
 import { useAgentAudio } from "@/hooks/useAgentAudio";
 import type { RagQueryResponse } from "@/app/api/analytics/rag-query/route";
-import { Search, Brain, Zap, Volume2 } from "lucide-react";
-
-function formatDuration(minutes: number): string {
-    if (isNaN(minutes) || minutes <= 0) return "0m";
-    const totalSec = Math.round(minutes * 60);
-    if (totalSec < 60) {
-        return `${totalSec}s`;
-    }
-    const totalMins = Math.floor(totalSec / 60);
-    const extraSec = totalSec % 60;
-    if (totalMins >= 60) {
-        const hours = Math.floor(totalMins / 60);
-        const remMins = totalMins % 60;
-        return remMins > 0 ? `${hours}h ${remMins}m` : `${hours}h`;
-    }
-    return extraSec > 0 ? `${totalMins}m ${extraSec}s` : `${totalMins}m`;
-}
+import { getUserCoins } from "@/lib/userMetrics";
 
 function formatTaskProgress(task: Task): string {
     const totalSec = Math.max(60, Math.round((task.initialDuration || 0) * 60));
@@ -202,28 +185,32 @@ function TaskLogBookContent() {
 
     const loading = tasksLoading || profileLoading;
 
+    const pushActiveTimerRoute = (overrideTaskId?: string) => {
+        if (!activeTimer) return;
+        const params = new URLSearchParams({
+            task: activeTimer.taskName,
+            duration: activeTimer.initialDuration.toString(),
+            initialDuration: activeTimer.initialDuration.toString(),
+            autoStart: "true",
+        });
+        const tid = overrideTaskId || activeTimer.taskId;
+        if (tid) params.set("taskId", tid);
+        if (activeTimer.category) params.set("category", activeTimer.category);
+        if (activeTimer.color) params.set("color", activeTimer.color);
+        if (activeTimer.coOpSessionId) params.set("coOpSessionId", activeTimer.coOpSessionId);
+        if (activeTimer.isPaused && activeTimer.timeLeftWhenPaused !== undefined) {
+            params.set("seconds", activeTimer.timeLeftWhenPaused.toString());
+        } else if (!activeTimer.isPaused && activeTimer.expectedEndTime) {
+            params.set("seconds", Math.max(1, Math.round((activeTimer.expectedEndTime - Date.now()) / 1000)).toString());
+            params.set("expectedEndTime", activeTimer.expectedEndTime.toString());
+        }
+        router.push(`/timer?${params.toString()}`);
+    };
+
     const handleTaskClick = (task: Task) => {
         if (!task.completed) {
             if (activeTimer && activeTimer.taskName.toLowerCase() === task.name.toLowerCase()) {
-                const params = new URLSearchParams({
-                    task: activeTimer.taskName,
-                    duration: activeTimer.initialDuration.toString(),
-                    initialDuration: activeTimer.initialDuration.toString(),
-                    autoStart: "true",
-                });
-                if (task.id) params.set("taskId", task.id);
-                else if (activeTimer.taskId) params.set("taskId", activeTimer.taskId);
-                if (activeTimer.category) params.set("category", activeTimer.category);
-                if (activeTimer.color) params.set("color", activeTimer.color);
-                if (activeTimer.coOpSessionId) params.set("coOpSessionId", activeTimer.coOpSessionId);
-                if (activeTimer.isPaused && activeTimer.timeLeftWhenPaused !== undefined) {
-                    params.set("seconds", activeTimer.timeLeftWhenPaused.toString());
-                } else if (!activeTimer.isPaused && activeTimer.expectedEndTime) {
-                    const remSec = Math.max(1, Math.round((activeTimer.expectedEndTime - Date.now()) / 1000));
-                    params.set("seconds", remSec.toString());
-                    params.set("expectedEndTime", activeTimer.expectedEndTime.toString());
-                }
-                router.push(`/timer?${params.toString()}`);
+                pushActiveTimerRoute(task.id);
                 return;
             }
 
@@ -358,28 +345,33 @@ function TaskLogBookContent() {
         return sec > 0 ? `${min}m ${sec}s` : `${min}m`;
     }, [activeTimer]);
 
+    const getActiveCat = (fallbackName: string, preferred?: string) =>
+        preferred && allCategories.includes(preferred)
+            ? preferred
+            : getTaskCategoryDetails(fallbackName, profile as ProfileType).mainCategory;
+
+    const isActiveTimerToday = Boolean(
+        activeTimer?.taskName &&
+        activeElapsedMinutes > 0 &&
+        isWithinInterval(new Date(), { start: dateFilterRange.start, end: dateFilterRange.end })
+    );
+
+    const getActiveExtraMinutes = (list: Task[]) => {
+        if (!activeTimer?.taskName) return 0;
+        const found = list.find(t => t.id === activeTimer.taskId || t.name.toLowerCase() === activeTimer.taskName.toLowerCase());
+        return !found ? activeElapsedMinutes : Math.max(0, activeElapsedMinutes - found.duration);
+    };
+
     const categoryData = useMemo(() => {
-        const data: { [key: string]: number } = {};
+        const data: Record<string, number> = {};
         filteredTasksByDate.forEach(task => {
-            const categoryDetails = getTaskCategoryDetails(task.name, profile as ProfileType);
-            const category = categoryDetails.mainCategory || 'Uncategorized';
+            const category = getTaskCategoryDetails(task.name, profile as ProfileType).mainCategory || 'Uncategorized';
             data[category] = (data[category] || 0) + task.duration;
         });
 
-        if (activeTimer && activeTimer.taskName && activeElapsedMinutes > 0) {
-            const today = new Date();
-            const isTodayInFilter = isWithinInterval(today, { start: dateFilterRange.start, end: dateFilterRange.end });
-            if (isTodayInFilter) {
-                const activeCat = (activeTimer.category && allCategories.includes(activeTimer.category))
-                    ? activeTimer.category
-                    : getTaskCategoryDetails(activeTimer.taskName, profile as ProfileType).mainCategory;
-                const found = filteredTasksByDate.find(t => t.id === activeTimer.taskId || t.name.toLowerCase() === activeTimer.taskName.toLowerCase());
-                if (!found) {
-                    data[activeCat] = (data[activeCat] || 0) + activeElapsedMinutes;
-                } else if (found.duration < activeElapsedMinutes) {
-                    data[activeCat] = (data[activeCat] || 0) + (activeElapsedMinutes - found.duration);
-                }
-            }
+        if (isActiveTimerToday && activeTimer?.taskName) {
+            const activeCat = getActiveCat(activeTimer.taskName, activeTimer.category);
+            data[activeCat] = (data[activeCat] || 0) + getActiveExtraMinutes(filteredTasksByDate);
         }
 
         const totalDuration = Object.values(data).reduce((sum, duration) => sum + duration, 0);
@@ -394,61 +386,42 @@ function TaskLogBookContent() {
     }, [filteredTasksByDate, profile, activeTimer, activeElapsedMinutes, dateFilterRange]);
 
     const categoryStats = useMemo(() => {
-        const statsObj: { [key: string]: { duration: number; coins: number; taskCount: number } } = {
-            'Productivity': { duration: 0, coins: 0, taskCount: 0 },
-            'Hydration': { duration: 0, coins: 0, taskCount: 0 },
-            'Fitness': { duration: 0, coins: 0, taskCount: 0 },
-            'Meditation': { duration: 0, coins: 0, taskCount: 0 },
-            'Hygiene': { duration: 0, coins: 0, taskCount: 0 },
-            'Creativity': { duration: 0, coins: 0, taskCount: 0 }
+        const statsObj: Record<string, { duration: number; coins: number; taskCount: number }> = {
+            Productivity: { duration: 0, coins: 0, taskCount: 0 },
+            Hydration: { duration: 0, coins: 0, taskCount: 0 },
+            Fitness: { duration: 0, coins: 0, taskCount: 0 },
+            Meditation: { duration: 0, coins: 0, taskCount: 0 },
+            Hygiene: { duration: 0, coins: 0, taskCount: 0 },
+            Creativity: { duration: 0, coins: 0, taskCount: 0 },
         };
-        
+
         filteredTasksByDate.forEach(task => {
             const cat = getTaskCategoryDetails(task.name, profile as ProfileType).mainCategory;
             if (statsObj[cat]) {
                 statsObj[cat].duration += task.duration;
                 statsObj[cat].coins += task.earnedCoins || 0;
-                if (task.completed) {
-                    statsObj[cat].taskCount += 1;
-                }
+                if (task.completed) statsObj[cat].taskCount += 1;
             }
         });
 
-        if (activeTimer && activeTimer.taskName && activeElapsedMinutes > 0) {
-            const today = new Date();
-            const isTodayInFilter = isWithinInterval(today, { start: dateFilterRange.start, end: dateFilterRange.end });
-            if (isTodayInFilter) {
-                const activeCat = (activeTimer.category && statsObj[activeTimer.category])
-                    ? activeTimer.category
-                    : getTaskCategoryDetails(activeTimer.taskName, profile as ProfileType).mainCategory;
-                if (statsObj[activeCat]) {
-                    const found = filteredTasksByDate.find(t => t.id === activeTimer.taskId || t.name.toLowerCase() === activeTimer.taskName.toLowerCase());
-                    if (!found) {
-                        statsObj[activeCat].duration += activeElapsedMinutes;
-                    } else if (found.duration < activeElapsedMinutes) {
-                        statsObj[activeCat].duration += (activeElapsedMinutes - found.duration);
-                    }
-                }
+        if (isActiveTimerToday && activeTimer?.taskName) {
+            const activeCat = activeTimer.category && statsObj[activeTimer.category]
+                ? activeTimer.category
+                : getTaskCategoryDetails(activeTimer.taskName, profile as ProfileType).mainCategory;
+            if (statsObj[activeCat]) {
+                statsObj[activeCat].duration += getActiveExtraMinutes(filteredTasksByDate);
             }
         }
-        
+
         return statsObj;
     }, [filteredTasksByDate, profile, activeTimer, activeElapsedMinutes, dateFilterRange]);
 
     const stats = useMemo(() => {
         const sourceTasks = selectedCategory ? filteredTasks : filteredTasksByDate;
-        const hasActiveTimer = Boolean(activeTimer && activeTimer.taskName);
-        const today = new Date();
-        const isTodayInFilter = isWithinInterval(today, { start: dateFilterRange.start, end: dateFilterRange.end });
-        
-        const activeCat = hasActiveTimer
-            ? ((activeTimer?.category && allCategories.includes(activeTimer.category))
-                ? activeTimer.category
-                : getTaskCategoryDetails(activeTimer!.taskName, profile as ProfileType).mainCategory)
-            : null;
-        const isActiveInSelectedCat = !selectedCategory || selectedCategory === activeCat;
-        const shouldIncludeActiveTimer = hasActiveTimer && isTodayInFilter && isActiveInSelectedCat;
-
+        const hasActiveTimer = Boolean(activeTimer?.taskName);
+        const isTodayInFilter = isWithinInterval(new Date(), { start: dateFilterRange.start, end: dateFilterRange.end });
+        const activeCat = hasActiveTimer ? getActiveCat(activeTimer!.taskName, activeTimer?.category) : null;
+        const shouldIncludeActiveTimer = hasActiveTimer && isTodayInFilter && (!selectedCategory || selectedCategory === activeCat);
         const matchingTask = shouldIncludeActiveTimer
             ? sourceTasks.find(t => t.id === activeTimer?.taskId || t.name.toLowerCase() === activeTimer?.taskName.toLowerCase())
             : null;
@@ -466,11 +439,9 @@ function TaskLogBookContent() {
                 totalTasks += 1;
                 totalTime += activeElapsedMinutes;
             } else if (matchingTask.duration < activeElapsedMinutes) {
-                totalTime += (activeElapsedMinutes - matchingTask.duration);
+                totalTime += activeElapsedMinutes - matchingTask.duration;
             }
         }
-
-        const completionRate = totalTasks > 0 ? Math.round((completedTasks / totalTasks) * 100) : 0;
 
         const glassesDrunk = filteredTasksByDate.filter(t => {
             const rawName = (t.name || '').toLowerCase();
@@ -478,18 +449,15 @@ function TaskLogBookContent() {
             return t.completed && (isHydration || rawName.includes('water') || rawName.includes('hydration') || rawName.includes('drink'));
         }).length;
 
-        const daysInFilter = differenceInDays(dateFilterRange.end, dateFilterRange.start) + 1;
-        const hydrationGoal = daysInFilter * 8;
-        const hydrationProgress = hydrationGoal > 0 ? Math.min(100, Math.round((glassesDrunk / hydrationGoal) * 100)) : 0;
-
+        const hydrationGoal = (differenceInDays(dateFilterRange.end, dateFilterRange.start) + 1) * 8;
         return {
             totalTasks,
             completedTasks,
             totalTime,
-            completionRate,
-            hydrationProgress,
+            completionRate: totalTasks > 0 ? Math.round((completedTasks / totalTasks) * 100) : 0,
+            hydrationProgress: hydrationGoal > 0 ? Math.min(100, Math.round((glassesDrunk / hydrationGoal) * 100)) : 0,
             hydrationGoal,
-            glassesDrunk
+            glassesDrunk,
         };
     }, [filteredTasks, filteredTasksByDate, selectedCategory, loading, profile, dateFilterRange, activeTimer, activeElapsedMinutes]);
 
@@ -625,13 +593,7 @@ function TaskLogBookContent() {
                 categoryDistribution,
                 streakCount: profileData?.streak?.currentStreak || 0,
                 mostProductiveHour,
-                totalCoinsEarned: Math.max(
-                    Number(profileData?.slakeCoins) || 0,
-                    Number(profileData?.slakeCredits) || 0,
-                    Number(profileData?.coins) || 0,
-                    Number(profileData?.slakeBalance) || 0,
-                    (completedTasksCount * 10)
-                ),
+                totalCoinsEarned: Math.max(getUserCoins(profileData), completedTasksCount * 10),
             };
 
             const response = await fetch('/api/analytics/insights', {
@@ -797,18 +759,16 @@ function TaskLogBookContent() {
                         </div>
 
                         <div className="space-y-2 text-xs">
-                            <div className="p-2.5 rounded-lg bg-card/70 border border-border/40">
-                                <span className="text-[10px] uppercase font-bold text-muted-foreground">Direct Answer</span>
-                                <p className="font-medium text-foreground mt-0.5 leading-relaxed">{ragExecutiveInsight.directAnswer}</p>
-                            </div>
-                            <div className="p-2.5 rounded-lg bg-card/70 border border-border/40">
-                                <span className="text-[10px] uppercase font-bold text-muted-foreground">Behavioral Correlation</span>
-                                <p className="font-medium text-foreground mt-0.5 leading-relaxed">{ragExecutiveInsight.behavioralCorrelation}</p>
-                            </div>
-                            <div className="p-2.5 rounded-lg bg-purple-500/10 border border-purple-500/30 text-purple-200">
-                                <span className="text-[10px] uppercase font-bold text-purple-300">Actionable Adjustment</span>
-                                <p className="font-semibold mt-0.5 leading-relaxed">{ragExecutiveInsight.actionableAdjustment}</p>
-                            </div>
+                            {[
+                                { label: 'Direct Answer', val: ragExecutiveInsight.directAnswer, box: 'bg-card/70 border-border/40', lbl: 'text-muted-foreground', txt: 'font-medium text-foreground' },
+                                { label: 'Behavioral Correlation', val: ragExecutiveInsight.behavioralCorrelation, box: 'bg-card/70 border-border/40', lbl: 'text-muted-foreground', txt: 'font-medium text-foreground' },
+                                { label: 'Actionable Adjustment', val: ragExecutiveInsight.actionableAdjustment, box: 'bg-purple-500/10 border-purple-500/30 text-purple-200', lbl: 'text-purple-300', txt: 'font-semibold' },
+                            ].map((item) => (
+                                <div key={item.label} className={`p-2.5 rounded-lg border ${item.box}`}>
+                                    <span className={`text-[10px] uppercase font-bold ${item.lbl}`}>{item.label}</span>
+                                    <p className={`${item.txt} mt-0.5 leading-relaxed`}>{item.val}</p>
+                                </div>
+                            ))}
                         </div>
                     </div>
                 )}
@@ -885,46 +845,23 @@ function TaskLogBookContent() {
                 <>
                     <div ref={reportRef}>
                         <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
-                            <Card className="bg-card border-border shadow-sm rounded-2xl hover:border-border/80 transition-all duration-300 hover:scale-[1.02]">
-                                <CardHeader className="flex flex-row items-center justify-between space-y-0 p-4 pb-2">
-                                    <CardTitle className="text-xs sm:text-sm font-medium truncate">Tasks Logged</CardTitle>
-                                    <BookText className="h-4 w-4 text-muted-foreground flex-shrink-0" />
-                                </CardHeader>
-                                <CardContent className="p-4 pt-0">
-                                    <div className="text-xl sm:text-2xl font-bold">{stats.totalTasks}</div>
-                                    <p className="text-[10px] sm:text-xs text-muted-foreground truncate">{stats.completedTasks} completed</p>
-                                </CardContent>
-                            </Card>
-                            <Card className="bg-card border-border shadow-sm rounded-2xl hover:border-border/80 transition-all duration-300 hover:scale-[1.02]">
-                                <CardHeader className="flex flex-row items-center justify-between space-y-0 p-4 pb-2">
-                                    <CardTitle className="text-xs sm:text-sm font-medium truncate">Completion Rate</CardTitle>
-                                    <CheckCircle className="h-4 w-4 text-muted-foreground flex-shrink-0" />
-                                </CardHeader>
-                                <CardContent className="p-4 pt-0">
-                                    <div className="text-xl sm:text-2xl font-bold">{stats.completionRate}%</div>
-                                    <p className="text-[10px] sm:text-xs text-muted-foreground truncate">of logged tasks</p>
-                                </CardContent>
-                            </Card>
-                            <Card className="bg-card border-border shadow-sm rounded-2xl hover:border-border/80 transition-all duration-300 hover:scale-[1.02]">
-                                <CardHeader className="flex flex-row items-center justify-between space-y-0 p-4 pb-2">
-                                    <CardTitle className="text-xs sm:text-sm font-medium truncate">Time Focused</CardTitle>
-                                    <Clock className="h-4 w-4 text-muted-foreground flex-shrink-0" />
-                                </CardHeader>
-                                <CardContent className="p-4 pt-0">
-                                    <div className="text-xl sm:text-2xl font-bold truncate">{formatDuration(stats.totalTime)}</div>
-                                    <p className="text-[10px] sm:text-xs text-muted-foreground truncate">all sessions</p>
-                                </CardContent>
-                            </Card>
-                            <Card className="bg-card border-border shadow-sm rounded-2xl hover:border-border/80 transition-all duration-300 hover:scale-[1.02]">
-                                <CardHeader className="flex flex-row items-center justify-between space-y-0 p-4 pb-2">
-                                    <CardTitle className="text-xs sm:text-sm font-medium truncate">Hydration Goal</CardTitle>
-                                    <Droplets className="h-4 w-4 text-muted-foreground flex-shrink-0" />
-                                </CardHeader>
-                                <CardContent className="p-4 pt-0">
-                                    <div className="text-xl sm:text-2xl font-bold">{stats.hydrationProgress}%</div>
-                                    <p className="text-[10px] sm:text-xs text-muted-foreground truncate">{stats.glassesDrunk}/{stats.hydrationGoal} glasses</p>
-                                </CardContent>
-                            </Card>
+                            {[
+                                { title: "Tasks Logged", Icon: BookText, value: stats.totalTasks, sub: `${stats.completedTasks} completed` },
+                                { title: "Completion Rate", Icon: CheckCircle, value: `${stats.completionRate}%`, sub: "of logged tasks" },
+                                { title: "Time Focused", Icon: Clock, value: formatDuration(stats.totalTime), sub: "all sessions", truncateVal: true },
+                                { title: "Hydration Goal", Icon: Droplets, value: `${stats.hydrationProgress}%`, sub: `${stats.glassesDrunk}/${stats.hydrationGoal} glasses` },
+                            ].map(({ title, Icon, value, sub, truncateVal }) => (
+                                <Card key={title} className="bg-card border-border shadow-sm rounded-2xl hover:border-border/80 transition-all duration-300 hover:scale-[1.02]">
+                                    <CardHeader className="flex flex-row items-center justify-between space-y-0 p-4 pb-2">
+                                        <CardTitle className="text-xs sm:text-sm font-medium truncate">{title}</CardTitle>
+                                        <Icon className="h-4 w-4 text-muted-foreground flex-shrink-0" />
+                                    </CardHeader>
+                                    <CardContent className="p-4 pt-0">
+                                        <div className={`text-xl sm:text-2xl font-bold ${truncateVal ? 'truncate' : ''}`}>{value}</div>
+                                        <p className="text-[10px] sm:text-xs text-muted-foreground truncate">{sub}</p>
+                                    </CardContent>
+                                </Card>
+                            ))}
                         </div>
 
                         <div className="mt-4">
@@ -978,7 +915,6 @@ function TaskLogBookContent() {
                                         ) : insights ? (
                                             <div className="grid gap-4 md:grid-cols-3">
                                                 <div className="md:col-span-2 space-y-4">
-                                                    {/* Headline Diagnosis */}
                                                     <div className="bg-gradient-to-r from-blue-50 to-indigo-50 dark:from-blue-950/30 dark:to-indigo-950/30 p-4 rounded-xl border border-blue-200 dark:border-blue-900/50 shadow-sm">
                                                         <div className="flex items-center gap-2 mb-1">
                                                             <Sparkles className="w-4 h-4 text-blue-500" />
@@ -989,44 +925,30 @@ function TaskLogBookContent() {
                                                         </p>
                                                     </div>
 
-                                                    {/* Tactical Recommendations & Strengths */}
                                                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                                                        <div className="space-y-2">
-                                                            <h4 className="text-xs font-bold uppercase tracking-wider text-blue-700 dark:text-blue-400 flex items-center gap-1.5">
-                                                                <TrendingUp className="w-3.5 h-3.5" />
-                                                                Demonstrated Strengths
-                                                            </h4>
-                                                            <ul className="space-y-1.5">
-                                                                {insights.strengths.map((s, i) => (
-                                                                    <li key={i} className="text-xs sm:text-sm flex items-start gap-2 text-foreground/80">
-                                                                        <div className="w-1.5 h-1.5 rounded-full bg-blue-500 mt-1.5 flex-shrink-0" />
-                                                                        {s}
-                                                                    </li>
-                                                                ))}
-                                                            </ul>
-                                                        </div>
-                                                        <div className="space-y-2">
-                                                            <h4 className="text-xs font-bold uppercase tracking-wider text-purple-700 dark:text-purple-400 flex items-center gap-1.5">
-                                                                <Lightbulb className="w-3.5 h-3.5" />
-                                                                Tactical Recommendations
-                                                            </h4>
-                                                            <ul className="space-y-1.5">
-                                                                {((insights as any).tacticalRecommendations || insights.suggestions).map((s: string, i: number) => (
-                                                                    <li key={i} className="text-xs sm:text-sm flex items-start gap-2 text-foreground/80">
-                                                                        <div className="w-1.5 h-1.5 rounded-full bg-purple-500 mt-1.5 flex-shrink-0" />
-                                                                        {s}
-                                                                    </li>
-                                                                ))}
-                                                            </ul>
-                                                        </div>
+                                                        {[
+                                                            { title: 'Demonstrated Strengths', Icon: TrendingUp, hdrCls: 'text-blue-700 dark:text-blue-400', dotCls: 'bg-blue-500', items: insights.strengths },
+                                                            { title: 'Tactical Recommendations', Icon: Lightbulb, hdrCls: 'text-purple-700 dark:text-purple-400', dotCls: 'bg-purple-500', items: (insights as any).tacticalRecommendations || insights.suggestions },
+                                                        ].map(({ title, Icon: SecIcon, hdrCls, dotCls, items }) => (
+                                                            <div key={title} className="space-y-2">
+                                                                <h4 className={cn("text-xs font-bold uppercase tracking-wider flex items-center gap-1.5", hdrCls)}>
+                                                                    <SecIcon className="w-3.5 h-3.5" /> {title}
+                                                                </h4>
+                                                                <ul className="space-y-1.5">
+                                                                    {items.map((s: string, i: number) => (
+                                                                        <li key={i} className="text-xs sm:text-sm flex items-start gap-2 text-foreground/80">
+                                                                            <div className={cn("w-1.5 h-1.5 rounded-full mt-1.5 flex-shrink-0", dotCls)} />
+                                                                            {s}
+                                                                        </li>
+                                                                    ))}
+                                                                </ul>
+                                                            </div>
+                                                        ))}
                                                     </div>
 
-                                                    {/* Category Breakdown Analysis if present */}
                                                     {(insights as any).categoryBreakdownAnalysis && (
                                                         <div className="space-y-2 pt-2 border-t border-border/40">
-                                                            <h4 className="text-xs font-bold uppercase tracking-wider text-foreground/70">
-                                                                Category Breakdown Diagnostic
-                                                            </h4>
+                                                            <h4 className="text-xs font-bold uppercase tracking-wider text-foreground/70">Category Breakdown Diagnostic</h4>
                                                             <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-2">
                                                                 {((insights as any).categoryBreakdownAnalysis as any[]).map((catItem: any, idx: number) => (
                                                                     <div key={idx} className="p-2.5 rounded-lg border border-border/50 bg-background/50 flex flex-col gap-1 text-xs">
@@ -1077,7 +999,7 @@ function TaskLogBookContent() {
                                                         <div className="flex items-center justify-between flex-wrap gap-2">
                                                             <div className="flex items-center gap-2">
                                                                 <span className="px-2.5 py-1 text-xs font-bold rounded-md bg-emerald-500/20 text-emerald-800 dark:text-emerald-300 border border-emerald-500/40">
-                                                                    Daily Routine & Habit Balance
+                                                                    Daily Routine &amp; Habit Balance
                                                                 </span>
                                                                 <span className="text-xs font-semibold text-emerald-700 dark:text-emerald-400">
                                                                     Rating: {insights.moversEvaluation.overallRating}
@@ -1088,9 +1010,7 @@ function TaskLogBookContent() {
                                                                 <span className="font-bold text-sm text-emerald-600 dark:text-emerald-400">{insights.moversEvaluation.adherenceScore}%</span>
                                                             </div>
                                                         </div>
-                                                        <p className="text-xs text-foreground/90 dark:text-emerald-100/90 leading-relaxed">
-                                                            {insights.moversEvaluation.feedback}
-                                                        </p>
+                                                        <p className="text-xs text-foreground/90 dark:text-emerald-100/90 leading-relaxed">{insights.moversEvaluation.feedback}</p>
                                                         {insights.moversEvaluation.pillarBreakdown && (
                                                             <div className="grid grid-cols-2 sm:grid-cols-5 gap-2 pt-1">
                                                                 {Object.entries(insights.moversEvaluation.pillarBreakdown).map(([pillar, status]) => (
@@ -1120,8 +1040,7 @@ function TaskLogBookContent() {
                                     <span>Category Breakdown</span>
                                     {selectedCategory && (
                                         <Button variant="ghost" size="sm" onClick={() => setSelectedCategory(null)} className="h-auto px-2 py-1 text-xs">
-                                            <X className="w-3 h-3 mr-1" />
-                                            Clear filter
+                                            <X className="w-3 h-3 mr-1" /> Clear filter
                                         </Button>
                                     )}
                                 </CardTitle>
@@ -1134,17 +1053,7 @@ function TaskLogBookContent() {
                                             <div className="h-64 w-full">
                                                 <ResponsiveContainer>
                                                     <RechartsPieChart>
-                                                        <Pie
-                                                            data={categoryData}
-                                                            dataKey="value"
-                                                            nameKey="name"
-                                                            cx="50%"
-                                                            cy="50%"
-                                                            innerRadius={60}
-                                                            outerRadius={80}
-                                                            labelLine={false}
-                                                            paddingAngle={2}
-                                                        >
+                                                        <Pie data={categoryData} dataKey="value" nameKey="name" cx="50%" cy="50%" innerRadius={60} outerRadius={80} labelLine={false} paddingAngle={2}>
                                                             {categoryData.map((entry, index) => (
                                                                 <Cell
                                                                     key={`cell-${index}`}
@@ -1153,82 +1062,49 @@ function TaskLogBookContent() {
                                                                     className={cn("transition-opacity outline-none", selectedCategory && selectedCategory !== entry.name && "opacity-30")}
                                                                 />
                                                             ))}
-                                                            <RechartsLabel
-                                                                value={formatDuration(stats.totalTime)}
-                                                                position="center"
-                                                                className="fill-foreground text-2xl font-bold"
-                                                            />
+                                                            <RechartsLabel value={formatDuration(stats.totalTime)} position="center" className="fill-foreground text-2xl font-bold" />
                                                         </Pie>
                                                     </RechartsPieChart>
                                                 </ResponsiveContainer>
                                             </div>
 
                                             <div className="flex flex-col gap-2">
-                                                {categoryData.map(cat => (
-                                                    cat.value > 0 && (
-                                                        <button
-                                                            key={cat.name}
-                                                            onClick={() => setSelectedCategory(selectedCategory === cat.name ? null : cat.name)}
-                                                            className={cn(
-                                                                "flex items-center gap-3 p-2 rounded-md transition-colors w-full",
-                                                                selectedCategory === cat.name && 'bg-accent'
-                                                            )}
-                                                        >
-                                                            <div className="h-2.5 w-2.5 rounded-full" style={{ backgroundColor: cat.color }} />
-                                                            <span className={cn("text-sm text-muted-foreground", selectedCategory === cat.name && "text-accent-foreground")}>{cat.name}</span>
-                                                            <span className={cn("ml-auto text-sm font-semibold text-foreground", selectedCategory === cat.name && "text-accent-foreground")}>{formatDuration(cat.value)}</span>
-                                                        </button>
-                                                    )
+                                                {categoryData.map(cat => cat.value > 0 && (
+                                                    <button
+                                                        key={cat.name}
+                                                        onClick={() => setSelectedCategory(selectedCategory === cat.name ? null : cat.name)}
+                                                        className={cn("flex items-center gap-3 p-2 rounded-md transition-colors w-full", selectedCategory === cat.name && 'bg-accent')}
+                                                    >
+                                                        <div className="h-2.5 w-2.5 rounded-full" style={{ backgroundColor: cat.color }} />
+                                                        <span className={cn("text-sm text-muted-foreground", selectedCategory === cat.name && "text-accent-foreground")}>{cat.name}</span>
+                                                        <span className={cn("ml-auto text-sm font-semibold text-foreground", selectedCategory === cat.name && "text-accent-foreground")}>{formatDuration(cat.value)}</span>
+                                                    </button>
                                                 ))}
                                             </div>
                                         </div>
 
                                         <Separator className="bg-border" />
 
-                                        {/* TASK 2: Sleek Responsive Glassmorphic Cards Grid */}
                                         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4">
-                                            {Object.keys(categoryStats).map((catName) => {
-                                                const stat = categoryStats[catName];
+                                            {Object.entries(categoryStats).map(([catName, stat]) => {
                                                 const color = categoryColors[catName as keyof typeof categoryColors] || '#64748b';
                                                 const isSelected = selectedCategory === catName;
-                                                
-                                                // Map categories to Lucide icons
-                                                let Icon = Laptop;
-                                                if (catName === 'Hydration') Icon = Droplets;
-                                                else if (catName === 'Fitness') Icon = Dumbbell;
-                                                else if (catName === 'Meditation') Icon = BrainCircuit;
-                                                else if (catName === 'Hygiene') Icon = ShowerHead;
-                                                else if (catName === 'Creativity') Icon = Palette;
-                                                
+                                                const Icon = ({ Hydration: Droplets, Fitness: Dumbbell, Meditation: BrainCircuit, Hygiene: ShowerHead, Creativity: Palette }[catName]) || Laptop;
                                                 return (
                                                     <button
                                                         key={catName}
                                                         onClick={() => setSelectedCategory(isSelected ? null : catName)}
                                                         className={cn(
                                                             "flex flex-col text-left p-5 rounded-2xl border transition-all duration-300 relative overflow-hidden group select-none cursor-pointer",
-                                                            isSelected 
-                                                                ? "bg-card border-primary/50 ring-2 ring-primary/20 shadow-md scale-[1.02] dark:bg-slate-900/60 dark:border-blue-500/50" 
+                                                            isSelected
+                                                                ? "bg-card border-primary/50 ring-2 ring-primary/20 shadow-md scale-[1.02] dark:bg-slate-900/60 dark:border-blue-500/50"
                                                                 : "bg-card hover:bg-muted/40 border-border hover:border-border/80 hover:scale-[1.01] shadow-sm dark:bg-slate-950/20 dark:hover:bg-slate-900/40 dark:border-white/5 dark:hover:border-white/10"
                                                         )}
-                                                        style={{
-                                                            boxShadow: isSelected ? `0 4px 20px -2px ${color}20` : undefined
-                                                        }}
+                                                        style={{ boxShadow: isSelected ? `0 4px 20px -2px ${color}20` : undefined }}
                                                     >
-                                                        {/* Gradient glow bg effect */}
-                                                        <div 
-                                                            className="absolute -top-10 -right-10 w-24 h-24 rounded-full opacity-[0.08] blur-xl group-hover:scale-125 transition-transform duration-500"
-                                                            style={{ backgroundColor: color }}
-                                                        />
-                                                        
+                                                        <div className="absolute -top-10 -right-10 w-24 h-24 rounded-full opacity-[0.08] blur-xl group-hover:scale-125 transition-transform duration-500" style={{ backgroundColor: color }} />
                                                         <div className="flex items-center gap-3 mb-4">
-                                                            <div 
-                                                                className="p-2.5 rounded-xl border transition-colors"
-                                                                style={{ 
-                                                                    backgroundColor: `${color}15`, 
-                                                                    borderColor: `${color}30`,
-                                                                    color: color 
-                                                                }}
-                                                            >
+                                                            <div className="p-2.5 rounded-xl border transition-colors" style={{ backgroundColor: `${color}15`, borderColor: `${color}30`, color }}>
                                                                 <Icon className="w-5 h-5" />
                                                             </div>
                                                             <div>
@@ -1236,23 +1112,18 @@ function TaskLogBookContent() {
                                                                 <p className="text-[10px] text-muted-foreground">{stat.taskCount} completed</p>
                                                             </div>
                                                         </div>
-                                                        
                                                         <div className="mt-auto space-y-2 w-full">
                                                             <div className="flex justify-between items-baseline">
                                                                 <span className="text-2xl font-black font-headline text-foreground">{formatDuration(stat.duration)}</span>
-                                                                <span className="text-[10px] font-bold text-amber-500 flex items-center gap-0.5">
-                                                                    🪙 {stat.coins}
-                                                                </span>
+                                                                <span className="text-[10px] font-bold text-amber-500 flex items-center gap-0.5">🪙 {stat.coins}</span>
                                                             </div>
-                                                            
-                                                            {/* HSL dynamic glow progress bar */}
                                                             <div className="h-1.5 w-full bg-muted dark:bg-white/10 rounded-full overflow-hidden">
-                                                                <div 
+                                                                <div
                                                                     className="h-full rounded-full transition-all duration-500"
-                                                                    style={{ 
+                                                                    style={{
                                                                         backgroundColor: color,
                                                                         width: `${stats.totalTime > 0 ? Math.min(100, Math.round((stat.duration / stats.totalTime) * 100)) : 0}%`,
-                                                                        boxShadow: `0 0 8px ${color}`
+                                                                        boxShadow: `0 0 8px ${color}`,
                                                                     }}
                                                                 />
                                                             </div>
@@ -1272,30 +1143,21 @@ function TaskLogBookContent() {
                             </CardContent>
                         </Card>
                     </div>
-                    {/* Task log list is now outside the reportRef */}
-                    {(filteredTasksByDate.length > 0 || (activeTimer && activeTimer.taskName)) && (
+                    {(filteredTasksByDate.length > 0 || Boolean(activeTimer?.taskName)) && (
                         <Card>
                             <CardHeader>
                                 <CardTitle>Task Log</CardTitle>
-                                {selectedCategory && (
-                                    <CardDescription>Showing tasks for the '{selectedCategory}' category</CardDescription>
-                                )}
+                                {selectedCategory && <CardDescription>Showing tasks for the '{selectedCategory}' category</CardDescription>}
                             </CardHeader>
                             <CardContent>
                                 <div className="space-y-4 max-h-[350px] md:max-h-[500px] lg:max-h-[650px] overflow-y-auto pr-2">
-                                    {activeTimer && activeTimer.taskName && (
+                                    {activeTimer?.taskName && (
                                         <div className="mb-4 p-4 rounded-xl bg-primary/10 border border-primary/20 flex items-center justify-between gap-4 animate-in fade-in duration-300">
                                             <div className="flex-1 min-w-0">
                                                 <div className="flex items-center gap-2 mb-1">
                                                     <span className="relative flex h-2 w-2">
-                                                        <span className={cn(
-                                                            "animate-ping absolute inline-flex h-full w-full rounded-full bg-primary opacity-75",
-                                                            activeTimer.isPaused && "bg-amber-500"
-                                                        )}></span>
-                                                        <span className={cn(
-                                                            "relative inline-flex rounded-full h-2 w-2 bg-primary",
-                                                            activeTimer.isPaused && "bg-amber-500"
-                                                        )}></span>
+                                                        <span className={cn("animate-ping absolute inline-flex h-full w-full rounded-full bg-primary opacity-75", activeTimer.isPaused && "bg-amber-500")} />
+                                                        <span className={cn("relative inline-flex rounded-full h-2 w-2 bg-primary", activeTimer.isPaused && "bg-amber-500")} />
                                                     </span>
                                                     <span className="text-[10px] font-black uppercase tracking-widest text-primary">
                                                         {activeTimer.isPaused ? "Paused Focus Session" : "Running Focus Session"}
@@ -1307,32 +1169,12 @@ function TaskLogBookContent() {
                                                 </p>
                                             </div>
                                             <div className="flex-shrink-0">
-                                                <Button 
-                                                    size="sm" 
-                                                    onClick={() => {
-                                                        const params = new URLSearchParams({
-                                                            task: activeTimer.taskName,
-                                                            duration: activeTimer.initialDuration.toString(),
-                                                            initialDuration: activeTimer.initialDuration.toString(),
-                                                            autoStart: "true",
-                                                        });
-                                                        if (activeTimer.taskId) params.set("taskId", activeTimer.taskId);
-                                                        if (activeTimer.category) params.set("category", activeTimer.category);
-                                                        if (activeTimer.color) params.set("color", activeTimer.color);
-                                                        if (activeTimer.coOpSessionId) params.set("coOpSessionId", activeTimer.coOpSessionId);
-                                                        if (activeTimer.isPaused && activeTimer.timeLeftWhenPaused !== undefined) {
-                                                            params.set("seconds", activeTimer.timeLeftWhenPaused.toString());
-                                                        } else if (!activeTimer.isPaused && activeTimer.expectedEndTime) {
-                                                            const remSec = Math.max(1, Math.round((activeTimer.expectedEndTime - Date.now()) / 1000));
-                                                            params.set("seconds", remSec.toString());
-                                                            params.set("expectedEndTime", activeTimer.expectedEndTime.toString());
-                                                        }
-                                                        router.push(`/timer?${params.toString()}`);
-                                                    }} 
+                                                <Button
+                                                    size="sm"
+                                                    onClick={() => pushActiveTimerRoute()}
                                                     className="h-auto py-1.5 px-3 bg-primary hover:bg-primary/95 text-primary-foreground font-semibold shadow-sm transition-all active:scale-95"
                                                 >
-                                                    <Play className="mr-1.5 h-3.5 w-3.5 fill-current" />
-                                                    Resume
+                                                    <Play className="mr-1.5 h-3.5 w-3.5 fill-current" /> Resume
                                                 </Button>
                                             </div>
                                         </div>
@@ -1343,8 +1185,8 @@ function TaskLogBookContent() {
                                             <h3 className="font-semibold text-lg mb-2 sticky top-0 bg-card py-1">{day}</h3>
                                             <div className="space-y-3">
                                                 {groupedTasks[day].map((task) => (
-                                                    <div 
-                                                        key={task.id} 
+                                                    <div
+                                                        key={task.id}
                                                         onClick={() => !task.completed && handleTaskClick(task)}
                                                         className={cn(
                                                             "flex items-center justify-between gap-2.5 sm:gap-4 p-2.5 sm:p-3 rounded-xl bg-card border border-border shadow-sm transition-all",
@@ -1353,7 +1195,6 @@ function TaskLogBookContent() {
                                                         )}
                                                     >
                                                         <div className="flex items-center gap-2.5 sm:gap-3.5 flex-1 min-w-0">
-                                                             {/* Visual Category Icon Container */}
                                                             <div className="p-2 rounded-xl bg-muted/60 border border-border flex-shrink-0 flex items-center justify-center">
                                                                 {getCategoryIcon(task.category)}
                                                             </div>
@@ -1369,43 +1210,24 @@ function TaskLogBookContent() {
                                                         <div className="flex-shrink-0">
                                                             {task.completed ? (
                                                                 <div className="flex items-center gap-1.5 text-green-500 bg-green-500/10 border border-green-500/20 px-2.5 py-1 rounded-full text-xs font-bold whitespace-nowrap">
-                                                                    <ThumbsUp className="h-3.5 w-3.5" />
-                                                                    <span>Done</span>
+                                                                    <ThumbsUp className="h-3.5 w-3.5" /> <span>Done</span>
                                                                 </div>
                                                             ) : task.status === 'in_progress' ? (
                                                                 <div className="flex flex-col sm:flex-row items-end sm:items-center gap-1.5 sm:gap-2">
                                                                     <div className="flex items-center gap-1 text-primary bg-primary/10 border border-primary/20 px-2 py-0.5 sm:px-2.5 sm:py-1 rounded-full text-[10px] sm:text-xs font-bold whitespace-nowrap">
                                                                         <span className="relative flex h-1.5 w-1.5 mr-0.5">
-                                                                            <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-primary opacity-75"></span>
-                                                                            <span className="relative inline-flex rounded-full h-1.5 w-1.5 bg-primary"></span>
+                                                                            <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-primary opacity-75" />
+                                                                            <span className="relative inline-flex rounded-full h-1.5 w-1.5 bg-primary" />
                                                                         </span>
                                                                         <span>In Progress</span>
                                                                     </div>
-                                                                    <Button 
-                                                                        size="sm" 
-                                                                        variant="default" 
-                                                                        onClick={(e) => {
-                                                                            e.stopPropagation();
-                                                                            handleTaskClick(task);
-                                                                        }} 
-                                                                        className="h-6 sm:h-auto py-0.5 sm:py-1 px-2.5 rounded-full text-xs shadow-sm bg-primary text-primary-foreground font-semibold whitespace-nowrap"
-                                                                    >
-                                                                        <Play className="mr-1 h-3 w-3 fill-current" />
-                                                                        Resume
+                                                                    <Button size="sm" variant="default" onClick={(e) => { e.stopPropagation(); handleTaskClick(task); }} className="h-6 sm:h-auto py-0.5 sm:py-1 px-2.5 rounded-full text-xs shadow-sm bg-primary text-primary-foreground font-semibold whitespace-nowrap">
+                                                                        <Play className="mr-1 h-3 w-3 fill-current" /> Resume
                                                                     </Button>
                                                                 </div>
                                                             ) : (
-                                                                <Button 
-                                                                    size="sm" 
-                                                                    variant="secondary" 
-                                                                    onClick={(e) => {
-                                                                        e.stopPropagation();
-                                                                        handleTaskClick(task);
-                                                                    }} 
-                                                                    className="h-auto py-1.5 px-3 rounded-full text-xs shadow-sm whitespace-nowrap"
-                                                                >
-                                                                    <Play className="mr-1.5 h-3 w-3 fill-current" />
-                                                                    Continue
+                                                                <Button size="sm" variant="secondary" onClick={(e) => { e.stopPropagation(); handleTaskClick(task); }} className="h-auto py-1.5 px-3 rounded-full text-xs shadow-sm whitespace-nowrap">
+                                                                    <Play className="mr-1.5 h-3 w-3 fill-current" /> Continue
                                                                 </Button>
                                                             )}
                                                         </div>

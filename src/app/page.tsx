@@ -8,6 +8,7 @@ import TaskForm from "@/components/TaskForm";
 import AuthWrapper from "@/components/AuthWrapper";
 import { Button } from "@/components/ui/button";
 import { useProfile } from "@/hooks/useProfile";
+import { getUserCoins } from "@/lib/userMetrics";
 
 export default function Home() {
   const { profileData, loading } = useProfile();
@@ -35,12 +36,7 @@ export default function Home() {
     return () => clearInterval(timer);
   }, [profileData?.isReformersEnrolled]);
 
-  const currentCoins = Math.max(
-    Number(profileData?.slakeCoins) || 0,
-    Number(profileData?.slakeCredits) || 0,
-    Number(profileData?.coins) || 0,
-    Number(profileData?.slakeBalance) || 0
-  );
+  const currentCoins = getUserCoins(profileData);
 
   // Strictly guard: never flash while profile is loading, and never show if already enrolled in Reformers
   const shouldShowDisciplineBanner = !loading && !!profileData && !isEnrolled && currentCoins === 0;

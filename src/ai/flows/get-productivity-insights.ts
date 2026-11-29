@@ -1,7 +1,7 @@
 'use server';
 
 import { z } from 'zod';
-import { runJevInference, evaluateProductivityInsightsWithJev } from '@/lib/jevClient';
+import { evaluateProductivityInsightsWithJev } from '@/lib/jevClient';
 
 export const ProductivityInsightsInputSchema = z.object({
   tasks: z.array(z.object({

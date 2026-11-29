@@ -1,8 +1,8 @@
 [package]
-name = "dm-semantic-wasm"
+name = "dm-core-wasm"
 version = "0.1.0"
 edition = "2021"
-description = "Zero-GC Rust/WASM semantic vectorization, batch cosine similarity, and fuzzy matching engine for DeadlinesMet"
+description = "Core deterministic vector, similarity, and ranking primitives for DeadlinesMet"
 
 [lib]
 crate-type = ["cdylib", "rlib"]
@@ -14,3 +14,4 @@ wasm-bindgen = "0.2"
 opt-level = "z"
 lto = true
 codegen-units = 1
+panic = "abort"

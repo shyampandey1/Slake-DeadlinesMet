@@ -2,1140 +2,581 @@ import type { UserPresetTask, ProfileType, Preset } from '@/types';
 
 export const ROUTINE_TEMPLATE_VERSION = 11.0;
 
-export const commonEveningWindDown: Omit<UserPresetTask, "id" | "order" | "profession">[] = [
-    { name: "Evening Snack", duration: 15, icon: "Coffee", category: "Evening Wind-down" },
-    { name: "Dinner", duration: 35, icon: "Utensils", category: "Evening Wind-down" },
-    { name: "Deep Breathing", duration: 3, icon: "Wind", category: "Evening Wind-down" },
-];
+type RoutineItem = Omit<UserPresetTask, 'id' | 'order' | 'profession'>;
+type RoutineTuple = [name: string, duration: number, icon: string, category: string];
 
-export const commonBedtimeRoutine: Omit<UserPresetTask, "id" | "order" | "profession">[] = [
-    { name: "Read Book", duration: 30, icon: "BookOpen", category: "Bedtime Routine" },
-    { name: "Hygiene & Skincare", duration: 15, icon: "ShowerHead", category: "Bedtime Routine" },
-    { name: "Make Bed", duration: 5, icon: "Bed", category: "Bedtime Routine" },
-    { name: "Night Journaling", duration: 10, icon: "PenSquare", category: "Bedtime Routine" },
-];
+const R = (items: Array<RoutineTuple | RoutineItem>): RoutineItem[] =>
+  items.map((x) => (Array.isArray(x) ? { name: x[0], duration: x[1], icon: x[2], category: x[3] } : x));
 
-const contentCreatorRoutine: Omit<UserPresetTask, "id" | "order" | "profession">[] = [
-    { name: "Make Bed", duration: 5, icon: "Bed", category: "Morning Kickstart" },
-    { name: "Morning Hydration", duration: 3, icon: "Wind", category: "Morning Kickstart" },
-    { name: "Meditation", duration: 10, icon: "BrainCircuit", category: "Morning Kickstart" },
-    { name: "Morning Warm-up", duration: 15, icon: "Dumbbell", category: "Morning Kickstart" },
-    { name: "Shower & Fresh", duration: 20, icon: "ShowerHead", category: "Morning Kickstart" },
-    { name: "Breakfast", duration: 30, icon: "Utensils", category: "Morning Kickstart" },
-    { name: "Content Planning", duration: 45, icon: "FileCode", category: "Pre-Production" },
-    { name: "Scriptwriting", duration: 60, icon: "PenTool", category: "Pre-Production" },
-    { name: "Eye strain & Hydration", duration: 3, icon: "Eye", category: "Pre-Production" },
-    { name: "Filming Block", duration: 120, icon: "Camera", category: "Production Block" },
-    { name: "Lunch", duration: 35, icon: "Utensils", category: "Production Block" },
-    { name: "Video Editing", duration: 120, icon: "Smartphone", category: "Post-Production" },
-    { name: "Visual Rest & Rehydrate", duration: 3, icon: "Eye", category: "Post-Production" },
-    { name: "Thumbnail & SEO", duration: 45, icon: "Palette", category: "Post-Production" },
-    { name: "Evening Warm-up", duration: 15, icon: "Dumbbell", category: "Evening & Close" },
-    ...commonEveningWindDown,
-    ...commonBedtimeRoutine,
-];
-
-const designerRoutine: Omit<UserPresetTask, "id" | "order" | "profession">[] = [
-    { name: "Make Bed", duration: 5, icon: "Bed", category: "Morning Kickstart" },
-    { name: "Morning Warm-up", duration: 11, icon: "Dumbbell", category: "Morning Kickstart" },
-    { name: "Shower & Fresh", duration: 20, icon: "ShowerHead", category: "Morning Kickstart" },
-    { name: "Breakfast", duration: 30, icon: "Utensils", category: "Morning Kickstart" },
-    { name: "Meditation & Breathing", duration: 3, icon: "Wind", category: "Pre-Production" },
-    { name: "Mood Boarding", duration: 60, icon: "Palette", category: "Pre-Production" },
-    { name: "Eye strain & Hydration", duration: 3, icon: "Eye", category: "Pre-Production" },
-    { name: "UI Wireframing", duration: 120, icon: "PenTool", category: "Production Block" },
-    { name: "Lunch", duration: 30, icon: "Utensils", category: "Production Block" },
-    { name: "Prototyping", duration: 90, icon: "Laptop", category: "Post-Production" },
-    { name: "Visual Rest & Rehydrate", duration: 3, icon: "Eye", category: "Post-Production" },
-    { name: "Evening Warm-up", duration: 15, icon: "Dumbbell", category: "Evening & Close" },
-    ...commonEveningWindDown,
-    ...commonBedtimeRoutine,
-];
-
-const artistRoutine: Omit<UserPresetTask, "id" | "order" | "profession">[] = [
-    { name: "Make Bed", duration: 5, icon: "Bed", category: "Morning Kickstart" },
-    { name: "Morning Hydration", duration: 3, icon: "Wind", category: "Morning Kickstart" },
-    { name: "Shower & Fresh", duration: 20, icon: "ShowerHead", category: "Morning Kickstart" },
-    { name: "Breakfast", duration: 30, icon: "Utensils", category: "Morning Kickstart" },
-    { name: "Sketching", duration: 90, icon: "Palette", category: "Pre-Production" },
-    { name: "Painting Session", duration: 120, icon: "Wand2", category: "Production Block" },
-    { name: "Lunch", duration: 30, icon: "Utensils", category: "Production Block" },
-    { name: "Portfolio Review", duration: 60, icon: "PenTool", category: "Post-Production" },
-    { name: "Eye strain & Hydration", duration: 3, icon: "Eye", category: "Post-Production" },
-    { name: "Evening Warm-up", duration: 15, icon: "Dumbbell", category: "Evening & Close" },
-    ...commonEveningWindDown,
-    ...commonBedtimeRoutine,
-];
-
-const writerRoutine: Omit<UserPresetTask, "id" | "order" | "profession">[] = [
-    { name: "Make Bed", duration: 5, icon: "Bed", category: "Morning Kickstart" },
-    { name: "Meditation", duration: 11, icon: "BrainCircuit", category: "Morning Kickstart" },
-    { name: "Morning Warm-up", duration: 10, icon: "Dumbbell", category: "Morning Kickstart" },
-    { name: "Shower & Fresh", duration: 20, icon: "ShowerHead", category: "Morning Kickstart" },
-    { name: "Breakfast", duration: 25, icon: "Utensils", category: "Morning Kickstart" },
-    { name: "Topic Research", duration: 90, icon: "FileCode", category: "Pre-Production" },
-    { name: "Eye strain & Hydration", duration: 3, icon: "Eye", category: "Pre-Production" },
-    { name: "Content Drafting", duration: 120, icon: "BookOpen", category: "Production Block" },
-    { name: "Lunch", duration: 30, icon: "Utensils", category: "Production Block" },
-    { name: "Editing & Polish", duration: 90, icon: "PenSquare", category: "Post-Production" },
-    { name: "Final Polish", duration: 10, icon: "Lightbulb", category: "Post-Production" },
-    { name: "Evening Warm-up", duration: 15, icon: "Dumbbell", category: "Evening & Close" },
-    ...commonEveningWindDown,
-    ...commonBedtimeRoutine,
-];
-
-const softwareEngineerRoutine: Omit<UserPresetTask, "id" | "order" | "profession">[] = [
-    { name: "Make Bed", duration: 5, icon: "Bed", category: "System Initialization" },
-    { name: "Morning Hydration", duration: 3, icon: "Wind", category: "System Initialization" },
-    { name: "Morning Warm-up", duration: 10, icon: "Dumbbell", category: "System Initialization" },
-    { name: "Shower & Fresh", duration: 20, icon: "ShowerHead", category: "System Initialization" },
-    { name: "Breakfast", duration: 30, icon: "Utensils", category: "System Initialization" },
-    { name: "Deep Coding", duration: 120, icon: "Code", category: "Sync & Sprint" },
-    { name: "Eye strain & Hydration", duration: 5, icon: "Eye", category: "Sync & Sprint" },
-    { name: "Lunch", duration: 30, icon: "Utensils", category: "Architecture & Logic" },
-    { name: "Code Review & Bugs", duration: 90, icon: "FileCode", category: "Architecture & Logic" },
-    { name: "System Design", duration: 60, icon: "BrainCircuit", category: "Architecture & Logic" },
-    { name: "Docs & Deploy", duration: 60, icon: "Laptop", category: "Deployment & Decompression" },
-    { name: "Evening Warm-up", duration: 15, icon: "Dumbbell", category: "Deployment & Decompression" },
-    ...commonEveningWindDown,
-    { name: "Side Project", duration: 45, icon: "Puzzle", category: "Late Hustle" },
-    { name: "Tech Learning", duration: 30, icon: "BookOpen", category: "Late Hustle" },
-    ...commonBedtimeRoutine,
-];
-
-const medicalRepRoutine: Omit<UserPresetTask, "id" | "order" | "profession">[] = [
-    { name: "Make Bed", duration: 5, icon: "Bed", category: "Field Prep" },
-    { name: "Morning Warm-up", duration: 16, icon: "Dumbbell", category: "Field Prep" },
-    { name: "Shower & Fresh", duration: 20, icon: "ShowerHead", category: "Field Prep" },
-    { name: "Breakfast & Prep", duration: 30, icon: "Utensils", category: "Field Prep" },
-    { name: "Clinic Visits", duration: 180, icon: "Map", category: "Clinic Visits" },
-    { name: "Field Hydration Break", duration: 5, icon: "Droplets", category: "Clinic Visits" },
-    { name: "Lunch", duration: 30, icon: "Utensils", category: "Product Demos & Reporting" },
-    { name: "Sales & Leads", duration: 90, icon: "Briefcase", category: "Product Demos & Reporting" },
-    { name: "Eye strain & Hydration", duration: 5, icon: "Eye", category: "Product Demos & Reporting" },
-    { name: "Evening Warm-up", duration: 15, icon: "Dumbbell", category: "Inventory & Relax" },
-    ...commonEveningWindDown,
-    ...commonBedtimeRoutine,
-];
-
-const entrepreneurRoutine: Omit<UserPresetTask, "id" | "order" | "profession">[] = [
-    { name: "Make Bed", duration: 5, icon: "Bed", category: "Visionary Morning" },
-    { name: "Meditation", duration: 11, icon: "BrainCircuit", category: "Visionary Morning" },
-    { name: "Morning Warm-up", duration: 20, icon: "Dumbbell", category: "Visionary Morning" },
-    { name: "Shower & Fresh", duration: 20, icon: "ShowerHead", category: "Visionary Morning" },
-    { name: "Breakfast", duration: 30, icon: "Utensils", category: "Visionary Morning" },
-    { name: "Investor Meetings", duration: 120, icon: "Users", category: "Strategic Execution" },
-    { name: "Eye strain & Hydration", duration: 3, icon: "Eye", category: "Strategic Execution" },
-    { name: "Team Sync", duration: 90, icon: "Users", category: "Operations" },
-    { name: "Lunch", duration: 30, icon: "Utensils", category: "Operations" },
-    { name: "Sales Calls", duration: 120, icon: "Briefcase", category: "Operations" },
-    { name: "Visual Rest & Rehydrate", duration: 3, icon: "Eye", category: "Operations" },
-    { name: "Evening Warm-up", duration: 15, icon: "Dumbbell", category: "Networking & Rest" },
-    { name: "Founder Network", duration: 30, icon: "Users", category: "Networking & Rest" },
-    ...commonEveningWindDown,
-    { name: "Inbox Zero & Communications", duration: 30, icon: "Mail", category: "Late Hustle" },
-    { name: "Growth Metrics", duration: 20, icon: "TrendingUp", category: "Late Hustle" },
-    { name: "Next Day Plan", duration: 15, icon: "Target", category: "Late Hustle" },
-    ...commonBedtimeRoutine,
-];
-
-const consultantRoutine: Omit<UserPresetTask, "id" | "order" | "profession">[] = [
-    { name: "Make Bed", duration: 5, icon: "Bed", category: "Discovery" },
-    { name: "Meditation", duration: 16, icon: "BrainCircuit", category: "Discovery" },
-    { name: "Breakfast", duration: 30, icon: "Utensils", category: "Discovery" },
-    { name: "Client Analysis", duration: 120, icon: "BarChart", category: "Analysis" },
-    { name: "Eye strain & Hydration", duration: 3, icon: "Eye", category: "Analysis" },
-    { name: "Lunch", duration: 30, icon: "Utensils", category: "Recommendations" },
-    { name: "Pitch Deck Prep", duration: 120, icon: "Presentation", category: "Deliverables" },
-    { name: "Visual Rest & Rehydrate", duration: 3, icon: "Eye", category: "Deliverables" },
-    { name: "Evening Warm-up", duration: 15, icon: "Dumbbell", category: "Strategy Sync" },
-    ...commonEveningWindDown,
-    ...commonBedtimeRoutine,
-];
-
-const managerRoutine: Omit<UserPresetTask, "id" | "order" | "profession">[] = [
-    { name: "Make Bed", duration: 5, icon: "Bed", category: "Allocation" },
-    { name: "Morning Warm-up", duration: 16, icon: "Dumbbell", category: "Allocation" },
-    { name: "Shower & Fresh", duration: 20, icon: "ShowerHead", category: "Allocation" },
-    { name: "Breakfast", duration: 30, icon: "Utensils", category: "Allocation" },
-    { name: "1-on-1 Reviews", duration: 90, icon: "Users", category: "Personnel" },
-    { name: "Eye strain & Hydration", duration: 3, icon: "Eye", category: "Personnel" },
-    { name: "Lunch", duration: 30, icon: "Utensils", category: "Reporting" },
-    { name: "Project Oversight", duration: 120, icon: "ClipboardList", category: "Coordination" },
-    { name: "Visual Rest & Rehydrate", duration: 3, icon: "Eye", category: "Coordination" },
-    { name: "Evening Warm-up", duration: 15, icon: "Dumbbell", category: "Review" },
-    ...commonEveningWindDown,
-    ...commonBedtimeRoutine,
-];
-
-const marketerRoutine: Omit<UserPresetTask, "id" | "order" | "profession">[] = [
-    { name: "Make Bed", duration: 5, icon: "Bed", category: "Analytics" },
-    { name: "Meditation", duration: 12, icon: "BrainCircuit", category: "Analytics" },
-    { name: "Breakfast", duration: 30, icon: "Utensils", category: "Analytics" },
-    { name: "Ad Campaigns", duration: 120, icon: "TrendingUp", category: "Campaigns" },
-    { name: "Eye strain & Hydration", duration: 3, icon: "Eye", category: "Campaigns" },
-    { name: "Lunch", duration: 30, icon: "Utensils", category: "Creative Flow" },
-    { name: "Social Content", duration: 90, icon: "Megaphone", category: "Content Strategy" },
-    { name: "Visual Rest & Rehydrate", duration: 3, icon: "Eye", category: "Content Strategy" },
-    { name: "Evening Warm-up", duration: 15, icon: "Dumbbell", category: "Engagement" },
-    ...commonEveningWindDown,
-    ...commonBedtimeRoutine,
-];
-
-const salesRoutine: Omit<UserPresetTask, "id" | "order" | "profession">[] = [
-    { name: "Make Bed", duration: 5, icon: "Bed", category: "Prospecting" },
-    { name: "Morning Warm-up", duration: 16, icon: "Dumbbell", category: "Prospecting" },
-    { name: "Shower & Fresh", duration: 20, icon: "ShowerHead", category: "Prospecting" },
-    { name: "Breakfast", duration: 30, icon: "Utensils", category: "Prospecting" },
-    { name: "Cold Outreach", duration: 150, icon: "Smartphone", category: "Outreach" },
-    { name: "Eye strain & Hydration", duration: 3, icon: "Eye", category: "Outreach" },
-    { name: "Lunch", duration: 30, icon: "Utensils", category: "Negotiation" },
-    { name: "Closing Deals", duration: 120, icon: "Briefcase", category: "Closings" },
-    { name: "Visual Rest & Rehydrate", duration: 3, icon: "Eye", category: "Closings" },
-    { name: "Evening Warm-up", duration: 15, icon: "Dumbbell", category: "Pipeline Review" },
-    ...commonEveningWindDown,
-    ...commonBedtimeRoutine,
-];
-
-const studentRoutine: Omit<UserPresetTask, "id" | "order" | "profession">[] = [
-    { name: "Make Bed", duration: 5, icon: "Bed", category: "Retention" },
-    { name: "Morning Hydration", duration: 3, icon: "Wind", category: "Retention" },
-    { name: "Morning Warm-up", duration: 15, icon: "Dumbbell", category: "Retention" },
-    { name: "Shower & Fresh", duration: 20, icon: "ShowerHead", category: "Retention" },
-    { name: "Breakfast", duration: 25, icon: "Utensils", category: "Retention" },
-    { name: "Intensive Study", duration: 150, icon: "BookOpen", category: "Focus Block" },
-    { name: "Eye strain & Hydration", duration: 5, icon: "Eye", category: "Focus Block" },
-    { name: "Lunch", duration: 30, icon: "Utensils", category: "Academic Application" },
-    { name: "Problem Sets", duration: 120, icon: "GraduationCap", category: "Academic Application" },
-    { name: "Visual Rest & Rehydrate", duration: 3, icon: "Eye", category: "Academic Application" },
-    { name: "Evening Warm-up", duration: 20, icon: "Dumbbell", category: "Extracurricular" },
-    ...commonEveningWindDown,
-    ...commonBedtimeRoutine,
-];
-
-const educatorRoutine: Omit<UserPresetTask, "id" | "order" | "profession">[] = [
-    { name: "Make Bed", duration: 5, icon: "Bed", category: "Lesson Logic" },
-    { name: "Morning Warm-up", duration: 16, icon: "Dumbbell", category: "Lesson Logic" },
-    { name: "Shower & Fresh", duration: 20, icon: "ShowerHead", category: "Lesson Logic" },
-    { name: "Breakfast", duration: 30, icon: "Utensils", category: "Lesson Logic" },
-    { name: "Class Lecture", duration: 180, icon: "School", category: "Instruction" },
-    { name: "Post-Lecture Hydration", duration: 5, icon: "Droplets", category: "Instruction" },
-    { name: "Lunch", duration: 30, icon: "Utensils", category: "Evaluation" },
-    { name: "Grading & Notes", duration: 120, icon: "FileCode", category: "Grading" },
-    { name: "Eye strain & Mental Rest", duration: 5, icon: "Eye", category: "Grading" },
-    { name: "Evening Warm-up", duration: 15, icon: "Dumbbell", category: "Prep" },
-    ...commonEveningWindDown,
-    ...commonBedtimeRoutine,
-];
-
-const freelancerRoutine: Omit<UserPresetTask, "id" | "order" | "profession">[] = [
-    { name: "Make Bed", duration: 5, icon: "Bed", category: "Pipeline" },
-    { name: "Meditation", duration: 12, icon: "BrainCircuit", category: "Pipeline" },
-    { name: "Breakfast", duration: 30, icon: "Utensils", category: "Pipeline" },
-    { name: "Client Work", duration: 150, icon: "Code", category: "Billable Work" },
-    { name: "Eye strain & Hydration", duration: 3, icon: "Eye", category: "Billable Work" },
-    { name: "Lunch", duration: 30, icon: "Utensils", category: "Fuel" },
-    { name: "Invoicing & Admin", duration: 90, icon: "FileCode", category: "Admin" },
-    { name: "Visual Rest & Rehydrate", duration: 3, icon: "Eye", category: "Admin" },
-    { name: "Evening Warm-up", duration: 15, icon: "Dumbbell", category: "Close Out" },
-    ...commonEveningWindDown,
-    { name: "Upskilling & Coursework", duration: 40, icon: "BrainCircuit", category: "Late Hustle" },
-    { name: "Portfolio Updates", duration: 20, icon: "FolderSync", category: "Late Hustle" },
-    ...commonBedtimeRoutine,
-];
-
-const generalDetailedRoutine: Omit<UserPresetTask, "id" | "order" | "profession">[] = [
-    { name: "Make Bed", duration: 5, icon: "Bed", category: "Domestic Start" },
-    { name: "Morning Warm-up", duration: 16, icon: "Dumbbell", category: "Domestic Start" },
-    { name: "Shower & Fresh", duration: 20, icon: "ShowerHead", category: "Domestic Start" },
-    { name: "Breakfast", duration: 30, icon: "Utensils", category: "Domestic Start" },
-    { name: "Daily Errands", duration: 120, icon: "ShoppingCart", category: "Daily Admin" },
-    { name: "Eye strain & Hydration", duration: 3, icon: "Eye", category: "Daily Admin" },
-    { name: "Lunch", duration: 30, icon: "Utensils", category: "midday" },
-    { name: "Skill Practice", duration: 120, icon: "Gamepad2", category: "Skills/Hobbies" },
-    { name: "Visual Rest & Rehydrate", duration: 3, icon: "Eye", category: "Skills/Hobbies" },
-    { name: "Evening Warm-up", duration: 15, icon: "Dumbbell", category: "Wrap Up" },
-    ...commonEveningWindDown,
-    ...commonBedtimeRoutine,
-];
-
-
-const dayOffRoutine: Omit<UserPresetTask, "id" | "order" | "profession">[] = [
-    { name: "Make Bed", duration: 5, icon: "Bed", category: "Morning Prep" },
-    { name: "Meditation & Deep Breathing", duration: 3, icon: "Wind", category: "Morning Prep" },
-    { name: "Gentle Walk", duration: 20, icon: "Footprints", category: "Morning Prep" },
-    { name: "Breakfast", duration: 30, icon: "Coffee", category: "Morning Prep" },
-    { name: "Shower & Fresh", duration: 20, icon: "ShowerHead", category: "Morning Prep" },
-    { name: "Personal Errands", duration: 90, icon: "ShoppingCart", category: "Work & Focus" },
-    { name: "Relaxing Hobby", duration: 60, icon: "Gamepad2", category: "Health & Wellness" },
-    { name: "Lunch", duration: 30, icon: "Utensils", category: "Health & Wellness" },
-    { name: "Social Time", duration: 60, icon: "Users", category: "Health & Wellness" },
-    ...commonEveningWindDown,
-    ...commonBedtimeRoutine,
-];
-
-const dayOffRoutineHealthcare: Omit<UserPresetTask, "id" | "order" | "profession">[] = [
-    { name: "Make Bed", duration: 5, icon: "Bed", category: "Morning Prep" },
-    { name: "Deep Breathing & Meditation", duration: 3, icon: "Wind", category: "Morning Prep" },
-    { name: "Gentle Walk", duration: 20, icon: "Footprints", category: "Morning Prep" },
-    { name: "Breakfast", duration: 30, icon: "Coffee", category: "Morning Prep" },
-    { name: "Personal Errands", duration: 90, icon: "ShoppingCart", category: "Work & Focus" },
-    { name: "Relaxing Hobby", duration: 60, icon: "Gamepad2", category: "Health & Wellness" },
-    { name: "Lunch", duration: 30, icon: "Utensils", category: "Health & Wellness" },
-    ...commonEveningWindDown,
-    ...commonBedtimeRoutine,
-];
-
-const healthcareProfessionalRoutine: Omit<UserPresetTask, "id" | "order" | "profession">[] = [
-    { name: "Make Bed", duration: 5, icon: "Bed", category: "Preparation" },
-    { name: "Morning Hydration", duration: 3, icon: "Wind", category: "Preparation" },
-    { name: "Morning Warm-up", duration: 15, icon: "Dumbbell", category: "Preparation" },
-    { name: "Shower & Fresh", duration: 20, icon: "ShowerHead", category: "Preparation" },
-    { name: "Breakfast", duration: 25, icon: "Utensils", category: "Preparation" },
-    { name: "Clinical Rounds", duration: 180, icon: "Stethoscope", category: "Clinical Rounds" },
-    { name: "Lunch", duration: 30, icon: "Utensils", category: "Nutrition" },
-    { name: "Patient Records", duration: 90, icon: "FileCode", category: "Updates" },
-    { name: "Eye strain & Hydration", duration: 3, icon: "Eye", category: "Updates" },
-    { name: "Evening Warm-up", duration: 20, icon: "Dumbbell", category: "Decompression" },
-    ...commonEveningWindDown,
-    ...commonBedtimeRoutine,
-];
-
-const itProfessionalRoutine: Omit<UserPresetTask, "id" | "order" | "profession">[] = [
-    { name: "Make Bed", duration: 5, icon: "Bed", category: "Monitoring" },
-    { name: "Meditation", duration: 11, icon: "BrainCircuit", category: "Monitoring" },
-    { name: "Morning Warm-up", duration: 10, icon: "Dumbbell", category: "Monitoring" },
-    { name: "Shower & Fresh", duration: 20, icon: "ShowerHead", category: "Monitoring" },
-    { name: "Breakfast", duration: 30, icon: "Utensils", category: "Monitoring" },
-    { name: "Server Maintenance", duration: 120, icon: "Server", category: "Infrastructure" },
-    { name: "Eye strain & Hydration", duration: 3, icon: "Eye", category: "Infrastructure" },
-    { name: "Lunch", duration: 30, icon: "Utensils", category: "Troubleshooting" },
-    { name: "Ticket Resolution", duration: 120, icon: "Laptop", category: "Tickets" },
-    { name: "Visual Rest & Rehydrate", duration: 3, icon: "Eye", category: "Tickets" },
-    { name: "Evening Warm-up", duration: 15, icon: "Dumbbell", category: "System Lock" },
-    ...commonEveningWindDown,
-    ...commonBedtimeRoutine,
-];
-
-const researcherRoutine: Omit<UserPresetTask, "id" | "order" | "profession">[] = [
-    { name: "Make Bed", duration: 5, icon: "Bed", category: "Hypothesis" },
-    { name: "Morning Hydration", duration: 3, icon: "Wind", category: "Hypothesis" },
-    { name: "Morning Warm-up", duration: 15, icon: "Dumbbell", category: "Hypothesis" },
-    { name: "Shower & Fresh", duration: 20, icon: "ShowerHead", category: "Hypothesis" },
-    { name: "Breakfast", duration: 25, icon: "Utensils", category: "Hypothesis" },
-    { name: "Data Collection", duration: 150, icon: "FlaskConical", category: "Lab Session" },
-    { name: "Lunch", duration: 30, icon: "Utensils", category: "Analysis" },
-    { name: "Data Analysis", duration: 120, icon: "Laptop", category: "Computation" },
-    { name: "Eye strain & Hydration", duration: 5, icon: "Eye", category: "Computation" },
-    { name: "Evening Warm-up", duration: 15, icon: "Dumbbell", category: "Peer Review" },
-    ...commonEveningWindDown,
-    ...commonBedtimeRoutine,
-];
-
-const STANDALONE_BREAK_NAMES = new Set([
-    "drink a glass of water",
-    "eye strain exercise",
-    "eye strain & hydration",
-    "visual rest & rehydrate",
-    "field hydration break",
-    "post-lecture hydration",
-    "eye strain & mental rest",
+export const commonEveningWindDown: RoutineItem[] = R([
+  ['Evening Snack', 15, 'Coffee', 'Evening Wind-down'],
+  ['Dinner', 35, 'Utensils', 'Evening Wind-down'],
+  ['Deep Breathing', 3, 'Wind', 'Evening Wind-down'],
 ]);
 
-const enrichTasks = (tasks: ReadonlyArray<Omit<UserPresetTask, "id" | "order" | "profession">>) => {
-    const cleanedTasks = tasks.map(t => ({ ...t })).filter(t => {
-        const lower = t.name.toLowerCase().trim();
-        return !STANDALONE_BREAK_NAMES.has(lower);
-    });
+export const commonBedtimeRoutine: RoutineItem[] = R([
+  ['Read Book', 30, 'BookOpen', 'Bedtime Routine'],
+  ['Hygiene & Skincare', 15, 'ShowerHead', 'Bedtime Routine'],
+  ['Make Bed', 5, 'Bed', 'Bedtime Routine'],
+  ['Night Journaling', 10, 'PenSquare', 'Bedtime Routine'],
+]);
 
-    const enrichedTasks: Omit<UserPresetTask, "id" | "order" | "profession">[] = [];
-    
-    let waterCount = 0;
-    let eyeCount = 0;
-    let entertainmentCount = 0;
-    const totalWaters = 8;
-    const totalEyes = 4;
+const contentCreatorRoutine = R([
+  ['Make Bed', 5, 'Bed', 'Morning Kickstart'], ['Morning Hydration', 3, 'Wind', 'Morning Kickstart'], ['Meditation', 10, 'BrainCircuit', 'Morning Kickstart'], ['Morning Warm-up', 15, 'Dumbbell', 'Morning Kickstart'], ['Shower & Fresh', 20, 'ShowerHead', 'Morning Kickstart'], ['Breakfast', 30, 'Utensils', 'Morning Kickstart'],
+  ['Content Planning', 45, 'FileCode', 'Pre-Production'], ['Scriptwriting', 60, 'PenTool', 'Pre-Production'], ['Eye strain & Hydration', 3, 'Eye', 'Pre-Production'],
+  ['Filming Block', 120, 'Camera', 'Production Block'], ['Lunch', 35, 'Utensils', 'Production Block'],
+  ['Video Editing', 120, 'Smartphone', 'Post-Production'], ['Visual Rest & Rehydrate', 3, 'Eye', 'Post-Production'], ['Thumbnail & SEO', 45, 'Palette', 'Post-Production'],
+  ['Evening Warm-up', 15, 'Dumbbell', 'Evening & Close'], ...commonEveningWindDown, ...commonBedtimeRoutine,
+]);
 
-    for (let i = 0; i < cleanedTasks.length; i++) {
-        enrichedTasks.push(cleanedTasks[i]);
+const designerRoutine = R([
+  ['Make Bed', 5, 'Bed', 'Morning Kickstart'], ['Morning Warm-up', 11, 'Dumbbell', 'Morning Kickstart'], ['Shower & Fresh', 20, 'ShowerHead', 'Morning Kickstart'], ['Breakfast', 30, 'Utensils', 'Morning Kickstart'],
+  ['Meditation & Breathing', 3, 'Wind', 'Pre-Production'], ['Mood Boarding', 60, 'Palette', 'Pre-Production'], ['Eye strain & Hydration', 3, 'Eye', 'Pre-Production'],
+  ['UI Wireframing', 120, 'PenTool', 'Production Block'], ['Lunch', 30, 'Utensils', 'Production Block'],
+  ['Prototyping', 90, 'Laptop', 'Post-Production'], ['Visual Rest & Rehydrate', 3, 'Eye', 'Post-Production'],
+  ['Evening Warm-up', 15, 'Dumbbell', 'Evening & Close'], ...commonEveningWindDown, ...commonBedtimeRoutine,
+]);
 
-        const expectedWater = Math.floor(((i + 1) / cleanedTasks.length) * totalWaters);
-        if (waterCount < expectedWater) {
-            waterCount++;
-            enrichedTasks.push({ name: `Drink Water`, duration: 1, icon: "Droplets", category: cleanedTasks[i].category });
-        }
+const artistRoutine = R([
+  ['Make Bed', 5, 'Bed', 'Morning Kickstart'], ['Morning Hydration', 3, 'Wind', 'Morning Kickstart'], ['Shower & Fresh', 20, 'ShowerHead', 'Morning Kickstart'], ['Breakfast', 30, 'Utensils', 'Morning Kickstart'],
+  ['Sketching', 90, 'Palette', 'Pre-Production'], ['Painting Session', 120, 'Wand2', 'Production Block'], ['Lunch', 30, 'Utensils', 'Production Block'],
+  ['Portfolio Review', 60, 'PenTool', 'Post-Production'], ['Eye strain & Hydration', 3, 'Eye', 'Post-Production'],
+  ['Evening Warm-up', 15, 'Dumbbell', 'Evening & Close'], ...commonEveningWindDown, ...commonBedtimeRoutine,
+]);
 
-        const expectedEye = Math.floor(((i + 1) / cleanedTasks.length) * totalEyes);
-        if (eyeCount < expectedEye) {
-            eyeCount++;
-            enrichedTasks.push({ name: "Eye Rest", duration: 2, icon: "Eye", category: cleanedTasks[i].category });
-        }
+const writerRoutine = R([
+  ['Make Bed', 5, 'Bed', 'Morning Kickstart'], ['Meditation', 11, 'BrainCircuit', 'Morning Kickstart'], ['Morning Warm-up', 10, 'Dumbbell', 'Morning Kickstart'], ['Shower & Fresh', 20, 'ShowerHead', 'Morning Kickstart'], ['Breakfast', 25, 'Utensils', 'Morning Kickstart'],
+  ['Topic Research', 90, 'FileCode', 'Pre-Production'], ['Eye strain & Hydration', 3, 'Eye', 'Pre-Production'],
+  ['Content Drafting', 120, 'BookOpen', 'Production Block'], ['Lunch', 30, 'Utensils', 'Production Block'],
+  ['Editing & Polish', 90, 'PenSquare', 'Post-Production'], ['Final Polish', 10, 'Lightbulb', 'Post-Production'],
+  ['Evening Warm-up', 15, 'Dumbbell', 'Evening & Close'], ...commonEveningWindDown, ...commonBedtimeRoutine,
+]);
 
-        // Add entertainment/gaming slots later in the day (After 50%, 75%, and 95% of routine)
-        const progress = (i + 1) / cleanedTasks.length;
-        if (entertainmentCount === 0 && progress >= 0.5) {
-            entertainmentCount++;
-            enrichedTasks.push({ name: "Visual Break", duration: 15, icon: "Gamepad2", category: "Entertainment & Gaming" });
-        } else if (entertainmentCount === 1 && progress >= 0.75) {
-            entertainmentCount++;
-            enrichedTasks.push({ name: "Entertainment Break", duration: 20, icon: "Tv", category: "Entertainment & Gaming" });
-        } else if (entertainmentCount === 2 && progress >= 0.95) {
-            entertainmentCount++;
-            enrichedTasks.push({ name: "Night Gaming", duration: 25, icon: "Gamepad2", category: "Entertainment & Gaming" });
-        }
+const softwareEngineerRoutine = R([
+  ['Make Bed', 5, 'Bed', 'System Initialization'], ['Morning Hydration', 3, 'Wind', 'System Initialization'], ['Morning Warm-up', 10, 'Dumbbell', 'System Initialization'], ['Shower & Fresh', 20, 'ShowerHead', 'System Initialization'], ['Breakfast', 30, 'Utensils', 'System Initialization'],
+  ['Deep Coding', 120, 'Code', 'Sync & Sprint'], ['Eye strain & Hydration', 5, 'Eye', 'Sync & Sprint'],
+  ['Lunch', 30, 'Utensils', 'Architecture & Logic'], ['Code Review & Bugs', 90, 'FileCode', 'Architecture & Logic'], ['System Design', 60, 'BrainCircuit', 'Architecture & Logic'],
+  ['Docs & Deploy', 60, 'Laptop', 'Deployment & Decompression'], ['Evening Warm-up', 15, 'Dumbbell', 'Deployment & Decompression'],
+  ...commonEveningWindDown, ['Side Project', 45, 'Puzzle', 'Late Hustle'], ['Tech Learning', 30, 'BookOpen', 'Late Hustle'], ...commonBedtimeRoutine,
+]);
+
+const medicalRepRoutine = R([
+  ['Make Bed', 5, 'Bed', 'Field Prep'], ['Morning Warm-up', 16, 'Dumbbell', 'Field Prep'], ['Shower & Fresh', 20, 'ShowerHead', 'Field Prep'], ['Breakfast & Prep', 30, 'Utensils', 'Field Prep'],
+  ['Clinic Visits', 180, 'Map', 'Clinic Visits'], ['Field Hydration Break', 5, 'Droplets', 'Clinic Visits'],
+  ['Lunch', 30, 'Utensils', 'Product Demos & Reporting'], ['Sales & Leads', 90, 'Briefcase', 'Product Demos & Reporting'], ['Eye strain & Hydration', 5, 'Eye', 'Product Demos & Reporting'],
+  ['Evening Warm-up', 15, 'Dumbbell', 'Inventory & Relax'], ...commonEveningWindDown, ...commonBedtimeRoutine,
+]);
+
+const entrepreneurRoutine = R([
+  ['Make Bed', 5, 'Bed', 'Visionary Morning'], ['Meditation', 11, 'BrainCircuit', 'Visionary Morning'], ['Morning Warm-up', 20, 'Dumbbell', 'Visionary Morning'], ['Shower & Fresh', 20, 'ShowerHead', 'Visionary Morning'], ['Breakfast', 30, 'Utensils', 'Visionary Morning'],
+  ['Investor Meetings', 120, 'Users', 'Strategic Execution'], ['Eye strain & Hydration', 3, 'Eye', 'Strategic Execution'],
+  ['Team Sync', 90, 'Users', 'Operations'], ['Lunch', 30, 'Utensils', 'Operations'], ['Sales Calls', 120, 'Briefcase', 'Operations'], ['Visual Rest & Rehydrate', 3, 'Eye', 'Operations'],
+  ['Evening Warm-up', 15, 'Dumbbell', 'Networking & Rest'], ['Founder Network', 30, 'Users', 'Networking & Rest'], ...commonEveningWindDown,
+  ['Inbox Zero & Communications', 30, 'Mail', 'Late Hustle'], ['Growth Metrics', 20, 'TrendingUp', 'Late Hustle'], ['Next Day Plan', 15, 'Target', 'Late Hustle'], ...commonBedtimeRoutine,
+]);
+
+const consultantRoutine = R([
+  ['Make Bed', 5, 'Bed', 'Discovery'], ['Meditation', 16, 'BrainCircuit', 'Discovery'], ['Breakfast', 30, 'Utensils', 'Discovery'],
+  ['Client Analysis', 120, 'BarChart', 'Analysis'], ['Eye strain & Hydration', 3, 'Eye', 'Analysis'],
+  ['Lunch', 30, 'Utensils', 'Recommendations'], ['Pitch Deck Prep', 120, 'Presentation', 'Deliverables'], ['Visual Rest & Rehydrate', 3, 'Eye', 'Deliverables'],
+  ['Evening Warm-up', 15, 'Dumbbell', 'Strategy Sync'], ...commonEveningWindDown, ...commonBedtimeRoutine,
+]);
+
+const managerRoutine = R([
+  ['Make Bed', 5, 'Bed', 'Allocation'], ['Morning Warm-up', 16, 'Dumbbell', 'Allocation'], ['Shower & Fresh', 20, 'ShowerHead', 'Allocation'], ['Breakfast', 30, 'Utensils', 'Allocation'],
+  ['1-on-1 Reviews', 90, 'Users', 'Personnel'], ['Eye strain & Hydration', 3, 'Eye', 'Personnel'],
+  ['Lunch', 30, 'Utensils', 'Reporting'], ['Project Oversight', 120, 'ClipboardList', 'Coordination'], ['Visual Rest & Rehydrate', 3, 'Eye', 'Coordination'],
+  ['Evening Warm-up', 15, 'Dumbbell', 'Review'], ...commonEveningWindDown, ...commonBedtimeRoutine,
+]);
+
+const marketerRoutine = R([
+  ['Make Bed', 5, 'Bed', 'Analytics'], ['Meditation', 12, 'BrainCircuit', 'Analytics'], ['Breakfast', 30, 'Utensils', 'Analytics'],
+  ['Ad Campaigns', 120, 'TrendingUp', 'Campaigns'], ['Eye strain & Hydration', 3, 'Eye', 'Campaigns'],
+  ['Lunch', 30, 'Utensils', 'Creative Flow'], ['Social Content', 90, 'Megaphone', 'Content Strategy'], ['Visual Rest & Rehydrate', 3, 'Eye', 'Content Strategy'],
+  ['Evening Warm-up', 15, 'Dumbbell', 'Engagement'], ...commonEveningWindDown, ...commonBedtimeRoutine,
+]);
+
+const salesRoutine = R([
+  ['Make Bed', 5, 'Bed', 'Prospecting'], ['Morning Warm-up', 16, 'Dumbbell', 'Prospecting'], ['Shower & Fresh', 20, 'ShowerHead', 'Prospecting'], ['Breakfast', 30, 'Utensils', 'Prospecting'],
+  ['Cold Outreach', 150, 'Smartphone', 'Outreach'], ['Eye strain & Hydration', 3, 'Eye', 'Outreach'],
+  ['Lunch', 30, 'Utensils', 'Negotiation'], ['Closing Deals', 120, 'Briefcase', 'Closings'], ['Visual Rest & Rehydrate', 3, 'Eye', 'Closings'],
+  ['Evening Warm-up', 15, 'Dumbbell', 'Pipeline Review'], ...commonEveningWindDown, ...commonBedtimeRoutine,
+]);
+
+const studentRoutine = R([
+  ['Make Bed', 5, 'Bed', 'Retention'], ['Morning Hydration', 3, 'Wind', 'Retention'], ['Morning Warm-up', 15, 'Dumbbell', 'Retention'], ['Shower & Fresh', 20, 'ShowerHead', 'Retention'], ['Breakfast', 25, 'Utensils', 'Retention'],
+  ['Intensive Study', 150, 'BookOpen', 'Focus Block'], ['Eye strain & Hydration', 5, 'Eye', 'Focus Block'],
+  ['Lunch', 30, 'Utensils', 'Academic Application'], ['Problem Sets', 120, 'GraduationCap', 'Academic Application'], ['Visual Rest & Rehydrate', 3, 'Eye', 'Academic Application'],
+  ['Evening Warm-up', 20, 'Dumbbell', 'Extracurricular'], ...commonEveningWindDown, ...commonBedtimeRoutine,
+]);
+
+const educatorRoutine = R([
+  ['Make Bed', 5, 'Bed', 'Lesson Logic'], ['Morning Warm-up', 16, 'Dumbbell', 'Lesson Logic'], ['Shower & Fresh', 20, 'ShowerHead', 'Lesson Logic'], ['Breakfast', 30, 'Utensils', 'Lesson Logic'],
+  ['Class Lecture', 180, 'School', 'Instruction'], ['Post-Lecture Hydration', 5, 'Droplets', 'Instruction'],
+  ['Lunch', 30, 'Utensils', 'Evaluation'], ['Grading & Notes', 120, 'FileCode', 'Grading'], ['Eye strain & Mental Rest', 5, 'Eye', 'Grading'],
+  ['Evening Warm-up', 15, 'Dumbbell', 'Prep'], ...commonEveningWindDown, ...commonBedtimeRoutine,
+]);
+
+const freelancerRoutine = R([
+  ['Make Bed', 5, 'Bed', 'Pipeline'], ['Meditation', 12, 'BrainCircuit', 'Pipeline'], ['Breakfast', 30, 'Utensils', 'Pipeline'],
+  ['Client Work', 150, 'Code', 'Billable Work'], ['Eye strain & Hydration', 3, 'Eye', 'Billable Work'],
+  ['Lunch', 30, 'Utensils', 'Fuel'], ['Invoicing & Admin', 90, 'FileCode', 'Admin'], ['Visual Rest & Rehydrate', 3, 'Eye', 'Admin'],
+  ['Evening Warm-up', 15, 'Dumbbell', 'Close Out'], ...commonEveningWindDown,
+  ['Upskilling & Coursework', 40, 'BrainCircuit', 'Late Hustle'], ['Portfolio Updates', 20, 'FolderSync', 'Late Hustle'], ...commonBedtimeRoutine,
+]);
+
+const generalDetailedRoutine = R([
+  ['Make Bed', 5, 'Bed', 'Domestic Start'], ['Morning Warm-up', 16, 'Dumbbell', 'Domestic Start'], ['Shower & Fresh', 20, 'ShowerHead', 'Domestic Start'], ['Breakfast', 30, 'Utensils', 'Domestic Start'],
+  ['Daily Errands', 120, 'ShoppingCart', 'Daily Admin'], ['Eye strain & Hydration', 3, 'Eye', 'Daily Admin'], ['Lunch', 30, 'Utensils', 'midday'],
+  ['Skill Practice', 120, 'Gamepad2', 'Skills/Hobbies'], ['Visual Rest & Rehydrate', 3, 'Eye', 'Skills/Hobbies'],
+  ['Evening Warm-up', 15, 'Dumbbell', 'Wrap Up'], ...commonEveningWindDown, ...commonBedtimeRoutine,
+]);
+
+const dayOffRoutine = R([
+  ['Make Bed', 5, 'Bed', 'Morning Prep'], ['Meditation & Deep Breathing', 3, 'Wind', 'Morning Prep'], ['Gentle Walk', 20, 'Footprints', 'Morning Prep'], ['Breakfast', 30, 'Coffee', 'Morning Prep'], ['Shower & Fresh', 20, 'ShowerHead', 'Morning Prep'],
+  ['Personal Errands', 90, 'ShoppingCart', 'Work & Focus'], ['Relaxing Hobby', 60, 'Gamepad2', 'Health & Wellness'], ['Lunch', 30, 'Utensils', 'Health & Wellness'], ['Social Time', 60, 'Users', 'Health & Wellness'],
+  ...commonEveningWindDown, ...commonBedtimeRoutine,
+]);
+
+const dayOffRoutineHealthcare = R([
+  ['Make Bed', 5, 'Bed', 'Morning Prep'], ['Deep Breathing & Meditation', 3, 'Wind', 'Morning Prep'], ['Gentle Walk', 20, 'Footprints', 'Morning Prep'], ['Breakfast', 30, 'Coffee', 'Morning Prep'],
+  ['Personal Errands', 90, 'ShoppingCart', 'Work & Focus'], ['Relaxing Hobby', 60, 'Gamepad2', 'Health & Wellness'], ['Lunch', 30, 'Utensils', 'Health & Wellness'],
+  ...commonEveningWindDown, ...commonBedtimeRoutine,
+]);
+
+const healthcareProfessionalRoutine = R([
+  ['Make Bed', 5, 'Bed', 'Preparation'], ['Morning Hydration', 3, 'Wind', 'Preparation'], ['Morning Warm-up', 15, 'Dumbbell', 'Preparation'], ['Shower & Fresh', 20, 'ShowerHead', 'Preparation'], ['Breakfast', 25, 'Utensils', 'Preparation'],
+  ['Clinical Rounds', 180, 'Stethoscope', 'Clinical Rounds'], ['Lunch', 30, 'Utensils', 'Nutrition'], ['Patient Records', 90, 'FileCode', 'Updates'], ['Eye strain & Hydration', 3, 'Eye', 'Updates'],
+  ['Evening Warm-up', 20, 'Dumbbell', 'Decompression'], ...commonEveningWindDown, ...commonBedtimeRoutine,
+]);
+
+const itProfessionalRoutine = R([
+  ['Make Bed', 5, 'Bed', 'Monitoring'], ['Meditation', 11, 'BrainCircuit', 'Monitoring'], ['Morning Warm-up', 10, 'Dumbbell', 'Monitoring'], ['Shower & Fresh', 20, 'ShowerHead', 'Monitoring'], ['Breakfast', 30, 'Utensils', 'Monitoring'],
+  ['Server Maintenance', 120, 'Server', 'Infrastructure'], ['Eye strain & Hydration', 3, 'Eye', 'Infrastructure'], ['Lunch', 30, 'Utensils', 'Troubleshooting'],
+  ['Ticket Resolution', 120, 'Laptop', 'Tickets'], ['Visual Rest & Rehydrate', 3, 'Eye', 'Tickets'],
+  ['Evening Warm-up', 15, 'Dumbbell', 'System Lock'], ...commonEveningWindDown, ...commonBedtimeRoutine,
+]);
+
+const researcherRoutine = R([
+  ['Make Bed', 5, 'Bed', 'Hypothesis'], ['Morning Hydration', 3, 'Wind', 'Hypothesis'], ['Morning Warm-up', 15, 'Dumbbell', 'Hypothesis'], ['Shower & Fresh', 20, 'ShowerHead', 'Hypothesis'], ['Breakfast', 25, 'Utensils', 'Hypothesis'],
+  ['Data Collection', 150, 'FlaskConical', 'Lab Session'], ['Lunch', 30, 'Utensils', 'Analysis'],
+  ['Data Analysis', 120, 'Laptop', 'Computation'], ['Eye strain & Hydration', 5, 'Eye', 'Computation'],
+  ['Evening Warm-up', 15, 'Dumbbell', 'Peer Review'], ...commonEveningWindDown, ...commonBedtimeRoutine,
+]);
+
+const STANDALONE_BREAK_NAMES = new Set([
+  'drink a glass of water',
+  'eye strain exercise',
+  'eye strain & hydration',
+  'visual rest & rehydrate',
+  'field hydration break',
+  'post-lecture hydration',
+  'eye strain & mental rest',
+]);
+
+const enrichTasks = (tasks: ReadonlyArray<RoutineItem>): RoutineItem[] => {
+  const cleanedTasks = tasks.map((t) => ({ ...t })).filter((t) => !STANDALONE_BREAK_NAMES.has(t.name.toLowerCase().trim()));
+  const enriched: RoutineItem[] = [];
+  let waterCount = 0;
+  let eyeCount = 0;
+  let entCount = 0;
+
+  for (let i = 0; i < cleanedTasks.length; i++) {
+    const task = cleanedTasks[i];
+    const progress = (i + 1) / cleanedTasks.length;
+    enriched.push(task);
+    if (waterCount < Math.floor(progress * 8)) {
+      waterCount++;
+      enriched.push({ name: 'Drink Water', duration: 1, icon: 'Droplets', category: task.category });
     }
-
-    return enrichedTasks;
+    if (eyeCount < Math.floor(progress * 4)) {
+      eyeCount++;
+      enriched.push({ name: 'Eye Rest', duration: 2, icon: 'Eye', category: task.category });
+    }
+    if (entCount === 0 && progress >= 0.5) {
+      entCount++;
+      enriched.push({ name: 'Visual Break', duration: 15, icon: 'Gamepad2', category: 'Entertainment & Gaming' });
+    } else if (entCount === 1 && progress >= 0.75) {
+      entCount++;
+      enriched.push({ name: 'Entertainment Break', duration: 20, icon: 'Tv', category: 'Entertainment & Gaming' });
+    } else if (entCount === 2 && progress >= 0.95) {
+      entCount++;
+      enriched.push({ name: 'Night Gaming', duration: 25, icon: 'Gamepad2', category: 'Entertainment & Gaming' });
+    }
+  }
+  return enriched;
 };
 
 export const wrapRoutineWithMOVERS = (
-    tasks: Omit<UserPresetTask, "id" | "order" | "profession">[],
-    profession: ProfileType,
-    preference: 'morning_primer' | 'evening_restorer'
+  tasks: RoutineItem[],
+  profession: ProfileType,
+  preference: 'morning_primer' | 'evening_restorer'
 ) => {
-    const HIGH_PHYSICAL = ["Healthcare Professional", "Sales", "Medical Representative", "Delivery Agent"];
-    const HIGH_COGNITIVE = ["Software Engineer", "Analyst", "Manager", "Consultant", "Entrepreneur", "Researcher"];
-    const CREATIVE = ["Artist", "Designer", "Content Creator", "Writer"];
+  const isPhysical = ['Healthcare Professional', 'Sales', 'Medical Representative', 'Delivery Agent'].includes(profession);
+  const isCognitive = ['Software Engineer', 'Analyst', 'Manager', 'Consultant', 'Entrepreneur', 'Researcher'].includes(profession);
+  const protoCat = preference === 'morning_primer' ? 'Morning Protocol' : 'Evening Protocol';
 
-    const isPhysical = HIGH_PHYSICAL.includes(profession);
-    const isCognitive = HIGH_COGNITIVE.includes(profession);
-    const isCreative = CREATIVE.includes(profession);
+  const M: RoutineItem = { name: 'Meditation (M)', duration: 10, icon: 'BrainCircuit', category: protoCat };
+  const O: RoutineItem = { name: 'Oxygenation (O)', duration: 3, icon: 'Wind', category: protoCat };
+  const V: RoutineItem = { name: isCognitive ? 'Planning (V)' : 'Visualization (V)', duration: 10, icon: 'Target', category: protoCat };
+  const E: RoutineItem = { name: isPhysical && preference === 'evening_restorer' ? 'Stretch (E)' : 'Exercise (E)', duration: 30, icon: 'Dumbbell', category: protoCat };
+  const RItem: RoutineItem = { name: 'Reading (R)', duration: 15, icon: 'BookOpen', category: 'Evening Protocol' };
+  const S: RoutineItem = { name: 'Scribing (S)', duration: 15, icon: 'PenSquare', category: 'Evening Protocol' };
 
-    // Protocol Tasks
-    const M = { name: "Meditation (M)", duration: 10, icon: "BrainCircuit", category: preference === 'morning_primer' ? "Morning Protocol" : "Evening Protocol" };
-    const O = { name: "Oxygenation (O)", duration: 3, icon: "Wind", category: preference === 'morning_primer' ? "Morning Protocol" : "Evening Protocol" };
-    
-    let vName = "Visualization (V)";
-    if (isCognitive) vName = "Planning (V)";
-    const V = { name: vName, duration: 10, icon: "Target", category: preference === 'morning_primer' ? "Morning Protocol" : "Evening Protocol" };
-    
-    let eName = "Exercise (E)";
-    if (isPhysical && preference === 'evening_restorer') eName = "Stretch (E)";
-    const E = { name: eName, duration: 30, icon: "Dumbbell", category: preference === 'morning_primer' ? "Morning Protocol" : "Evening Protocol" };
-
-    let rName = "Reading (R)";
-    if (isCreative) rName = "Reading (R)";
-    const R = { name: rName, duration: 15, icon: "BookOpen", category: "Evening Protocol" };
-    
-    const S = { name: "Scribing (S)", duration: 15, icon: "PenSquare", category: "Evening Protocol" };
-
-    const result = Array.isArray(tasks) ? [...tasks] : [];
-
-    if (preference === 'morning_primer') {
-        // Inject M+O+V+E at the start
-        result.unshift(M, O, V, E);
-        // Inject R+S at the end
-        result.push(R, S);
-    } else {
-        // Inject E at the start
-        const morningE = { ...E, category: "Morning Protocol" };
-        result.unshift(morningE);
-        // Inject M+O+V+R+S at the end
-        result.push(M, O, V, R, S);
-    }
-
-    return result;
+  const result = Array.isArray(tasks) ? [...tasks] : [];
+  if (preference === 'morning_primer') {
+    result.unshift(M, O, V, E);
+    result.push(RItem, S);
+  } else {
+    result.unshift({ ...E, category: 'Morning Protocol' });
+    result.push(M, O, V, RItem, S);
+  }
+  return result;
 };
 
-export const defaultRoutines: { version: number, routines: { [key in ProfileType]: Omit<UserPresetTask, "id" | "order" | "profession">[] } } = {
-    version: 11.0,
-    routines: {
-        "Analyst": enrichTasks(softwareEngineerRoutine),
-        "Artist": enrichTasks(artistRoutine),
-        "Consultant": enrichTasks(consultantRoutine),
-        "Content Creator": enrichTasks(contentCreatorRoutine),
-        "Designer": enrichTasks(designerRoutine),
-        "Educator": enrichTasks(educatorRoutine),
-        "Entrepreneur": enrichTasks(entrepreneurRoutine),
-        "Freelancer": enrichTasks(freelancerRoutine),
-        "Healthcare Professional": enrichTasks(healthcareProfessionalRoutine),
-        "Day Off - Analyst": enrichTasks(dayOffRoutine),
-        "Day Off - Healthcare": enrichTasks(dayOffRoutineHealthcare),
-        "Admin Day - On The Go": enrichTasks(entrepreneurRoutine),
-        "Day Off": enrichTasks(dayOffRoutine),
-        "IT Professional": enrichTasks(itProfessionalRoutine),
-        "Manager": enrichTasks(managerRoutine),
-        "Marketer": enrichTasks(marketerRoutine),
-        "Researcher": enrichTasks(researcherRoutine),
-        "Sales": enrichTasks(salesRoutine),
-        "Software Engineer": enrichTasks(softwareEngineerRoutine),
-        "Student": enrichTasks(studentRoutine),
-        "Writer": enrichTasks(writerRoutine),
-        "Medical Representative": enrichTasks(medicalRepRoutine),
-        "Delivery Agent": enrichTasks(medicalRepRoutine),
-        "General": enrichTasks(generalDetailedRoutine)
-    }
+export const defaultRoutines: { version: number; routines: { [key in ProfileType]: RoutineItem[] } } = {
+  version: 11.0,
+  routines: {
+    Analyst: enrichTasks(softwareEngineerRoutine),
+    Artist: enrichTasks(artistRoutine),
+    Consultant: enrichTasks(consultantRoutine),
+    'Content Creator': enrichTasks(contentCreatorRoutine),
+    Designer: enrichTasks(designerRoutine),
+    Educator: enrichTasks(educatorRoutine),
+    Entrepreneur: enrichTasks(entrepreneurRoutine),
+    Freelancer: enrichTasks(freelancerRoutine),
+    'Healthcare Professional': enrichTasks(healthcareProfessionalRoutine),
+    'Day Off - Analyst': enrichTasks(dayOffRoutine),
+    'Day Off - Healthcare': enrichTasks(dayOffRoutineHealthcare),
+    'Admin Day - On The Go': enrichTasks(entrepreneurRoutine),
+    'Day Off': enrichTasks(dayOffRoutine),
+    'IT Professional': enrichTasks(itProfessionalRoutine),
+    Manager: enrichTasks(managerRoutine),
+    Marketer: enrichTasks(marketerRoutine),
+    Researcher: enrichTasks(researcherRoutine),
+    Sales: enrichTasks(salesRoutine),
+    'Software Engineer': enrichTasks(softwareEngineerRoutine),
+    Student: enrichTasks(studentRoutine),
+    Writer: enrichTasks(writerRoutine),
+    'Medical Representative': enrichTasks(medicalRepRoutine),
+    'Delivery Agent': enrichTasks(medicalRepRoutine),
+    General: enrichTasks(generalDetailedRoutine),
+  },
 };
 
-export const profileToRoutineMap: { [key: string]: keyof typeof defaultRoutines.routines } = {
-    "Analyst": "Analyst",
-    "Artist": "Artist",
-    "Consultant": "Consultant",
-    "Content Creator": "Content Creator",
-    "Designer": "Designer",
-    "Educator": "Educator",
-    "Entrepreneur": "Entrepreneur",
-    "Freelancer": "Freelancer",
-    "General": "General",
-    "Healthcare Professional": "Healthcare Professional",
-    "Day Off": "Day Off",
-    "Day Off - Analyst": "Day Off - Analyst",
-    "Day Off - Healthcare": "Day Off - Healthcare",
-    "Admin Day - On The Go": "Admin Day - On The Go",
-    "IT Professional": "IT Professional",
-    "Manager": "Manager",
-    "Marketer": "Marketer",
-    "Researcher": "Researcher",
-    "Sales": "Sales",
-    "Software Engineer": "Software Engineer",
-    "Student": "Student",
-    "Writer": "Writer",
-    "Medical Representative": "Medical Representative",
-    "Delivery Agent": "Delivery Agent"
-};
+export const profileToRoutineMap: { [key: string]: keyof typeof defaultRoutines.routines } = Object.fromEntries(
+  Object.keys(defaultRoutines.routines).map((k) => [k, k])
+) as { [key: string]: keyof typeof defaultRoutines.routines };
 
-/**
- * Strictly chronological category configuration across all 18 professions:
- * - 5:  Early Morning MOVERS / Primer Protocols (6:00 AM - 7:30 AM)
- * - 10: Morning Initialization & Routine Blocks (6:00 AM - 9:00 AM)
- * - 20: Morning Deep Work & Core Execution Blocks (8:30 AM - 1:00 PM)
- * - 25: Late Morning Production Blocks (10:30 AM - 1:00 PM)
- * - 30: Midday, Lunch & Early Afternoon Blocks (1:00 PM - 5:00 PM)
- * - 40: Afternoon Execution & Deliverables Blocks (2:00 PM - 6:00 PM)
- * - 50: Early Evening Warm-up & Decompression Blocks (6:00 PM - 7:00 PM)
- * - 60: Evening Wind-down & Dinner Block (7:00 PM - 9:00 PM)
- * - 70: Late Hustle Block (9:00 PM - 10:00 PM)
- * - 75: Entertainment & Gaming Block (9:00 PM - 10:00 PM)
- * - 78: Evening Restorer / Day's End Recovery Protocol (9:30 PM - 10:30 PM)
- * - 80: Bedtime Routine Block (10:00 PM - 12:00 AM)
- */
-export const categoryConfig: { [key: string]: { color: string, order: number } } = {
-    // The 8 Circadian Reformers Routine Sections (Max 6 tasks each)
-    'Morning Activation & Primer': { color: 'bg-emerald-950/80 text-emerald-100 border-emerald-500/40', order: 5 },
-    'Morning Transition & Prep': { color: 'bg-teal-950/80 text-teal-100 border-teal-500/40', order: 12 },
-    'Deep Focus: Morning Sprint': { color: 'bg-sky-950/80 text-sky-100 border-sky-500/40', order: 20 },
-    'Mid-Day Recovery & Lunch': { color: 'bg-amber-950/80 text-amber-100 border-amber-500/40', order: 32 },
-    'Afternoon Strategic Execution': { color: 'bg-blue-950/80 text-blue-100 border-blue-500/40', order: 42 },
-    'Evening Transition & Fitness': { color: 'bg-orange-950/80 text-orange-100 border-orange-500/40', order: 55 },
-    'Evening Growth & Creative': { color: 'bg-purple-950/80 text-purple-100 border-purple-500/40', order: 68 },
-    'Night Restoration & Sleep': { color: 'bg-indigo-950/80 text-indigo-100 border-indigo-500/40', order: 80 },
+const CAT_SPECS: Array<[string, string, number]> = [
+  ['Morning Activation & Primer', 'bg-emerald-950/80 text-emerald-100 border-emerald-500/40', 5],
+  ['Morning Transition & Prep', 'bg-teal-950/80 text-teal-100 border-teal-500/40', 12],
+  ['Deep Focus: Morning Sprint', 'bg-sky-950/80 text-sky-100 border-sky-500/40', 20],
+  ['Mid-Day Recovery & Lunch', 'bg-amber-950/80 text-amber-100 border-amber-500/40', 32],
+  ['Afternoon Strategic Execution', 'bg-blue-950/80 text-blue-100 border-blue-500/40', 42],
+  ['Evening Transition & Fitness', 'bg-orange-950/80 text-orange-100 border-orange-500/40', 55],
+  ['Evening Growth & Creative', 'bg-purple-950/80 text-purple-100 border-purple-500/40', 68],
+  ['Night Restoration & Sleep', 'bg-indigo-950/80 text-indigo-100 border-indigo-500/40', 80],
+  ['Morning Primer', 'bg-emerald-900 text-emerald-100 border-emerald-500/50', 5],
+  ['Morning Activation', 'bg-emerald-900 text-emerald-100 border-emerald-500/50', 5],
+  ['MOVERS Protocol', 'bg-emerald-900 text-emerald-100 border-emerald-500/50', 5],
+  ['Morning Protocol', 'bg-emerald-900 text-emerald-100 border-emerald-500/50', 10],
+  ['Afternoon Execution', 'bg-blue-900 text-blue-100 border-blue-500/50', 30],
+  ['Evening Recharge & Growth', 'bg-purple-900 text-purple-100 border-purple-500/50', 55],
+  ['Night Restoration', 'bg-indigo-950 text-indigo-100 border-indigo-500/50', 80],
+  ["Day's End Recovery", 'bg-indigo-950 text-indigo-100 border-indigo-500/50', 78],
+  ['Evening Restorer Block', 'bg-indigo-950 text-indigo-100 border-indigo-500/50', 78],
+  ['Evening Protocol', 'bg-indigo-950 text-indigo-100 border-indigo-500/50', 78],
+  ['Morning Kickstart', 'bg-indigo-800 text-white', 10], ['Pre-Production', 'bg-blue-800 text-white', 20], ['Production Block', 'bg-cyan-800 text-white', 25], ['Post-Production', 'bg-purple-800 text-white', 40], ['Evening & Close', 'bg-slate-800 text-white', 50],
+  ['Concept Phase', 'bg-indigo-800 text-white', 10], ['Visual Research', 'bg-blue-800 text-white', 20], ['Interface Design', 'bg-cyan-800 text-white', 25], ['Iteration', 'bg-purple-800 text-white', 40],
+  ['Morning Flow', 'bg-indigo-800 text-white', 10], ['Studio Foundation', 'bg-blue-800 text-white', 20], ['Execution', 'bg-cyan-800 text-white', 25], ['Management', 'bg-purple-800 text-white', 40], ['Reflection', 'bg-slate-800 text-white', 50],
+  ['Early Draft', 'bg-indigo-800 text-white', 10], ['Research Block', 'bg-blue-800 text-white', 20], ['Core Writing', 'bg-cyan-800 text-white', 25], ['Polishing', 'bg-purple-800 text-white', 40], ['Creative Rest', 'bg-slate-800 text-white', 50],
+  ['System Initialization', 'bg-amber-800 text-white', 10], ['Sync & Sprint', 'bg-orange-800 text-white', 20], ['Architecture & Logic', 'bg-rose-800 text-white', 30], ['Deployment & Decompression', 'bg-indigo-800 text-white', 50],
+  ['Boot Sequence', 'bg-amber-800 text-white', 10], ['Deep Logic', 'bg-orange-800 text-white', 20], ['Sync & Lunch', 'bg-rose-800 text-white', 30], ['Architecture', 'bg-indigo-800 text-white', 40], ['Maintenance', 'bg-slate-800 text-white', 50], ['Rest Mode', 'bg-slate-900 text-white', 80],
+  ['Preparation', 'bg-teal-800 text-white', 10], ['Clinical Rounds', 'bg-blue-800 text-white', 20], ['Nutrition', 'bg-indigo-800 text-white', 30], ['Updates', 'bg-purple-800 text-white', 40], ['Decompression', 'bg-slate-800 text-white', 50],
+  ['Monitoring', 'bg-amber-800 text-white', 10], ['Infrastructure', 'bg-orange-800 text-white', 20], ['Troubleshooting', 'bg-rose-800 text-white', 30], ['Tickets', 'bg-indigo-800 text-white', 40], ['System Lock', 'bg-slate-800 text-white', 50],
+  ['Hypothesis', 'bg-emerald-800 text-white', 10], ['Lab Session', 'bg-blue-800 text-white', 20], ['Analysis', 'bg-indigo-800 text-white', 25], ['Computation', 'bg-purple-800 text-white', 40], ['Peer Review', 'bg-slate-800 text-white', 50],
+  ['Visionary Morning', 'bg-sky-800 text-white', 10], ['Strategic Execution', 'bg-blue-900 text-white', 20], ['Operations', 'bg-emerald-800 text-white', 30], ['Networking & Rest', 'bg-slate-900 text-white', 50], ['Late Hustle', 'bg-rose-900 text-white', 70],
+  ['Vision Block', 'bg-sky-800 text-white', 10], ['High Stakes', 'bg-blue-900 text-white', 20], ['Operation', 'bg-emerald-800 text-white', 30], ['Business Development', 'bg-indigo-800 text-white', 40], ['Networking', 'bg-slate-900 text-white', 50],
+  ['Route Planning', 'bg-teal-800 text-white', 10], ['Field Execution', 'bg-blue-800 text-white', 20], ['Review', 'bg-indigo-800 text-white', 50], ['CRM Reporting', 'bg-purple-800 text-white', 40], ['Inventory', 'bg-slate-800 text-white', 50],
+  ['Discovery', 'bg-sky-800 text-white', 10], ['Recommendations', 'bg-emerald-800 text-white', 30], ['Deliverables', 'bg-indigo-800 text-white', 40], ['Strategy Sync', 'bg-slate-900 text-white', 50],
+  ['Allocation', 'bg-sky-800 text-white', 10], ['Personnel', 'bg-blue-900 text-white', 20], ['Reporting', 'bg-emerald-800 text-white', 30], ['Coordination', 'bg-indigo-800 text-white', 40],
+  ['Analytics', 'bg-sky-800 text-white', 10], ['Campaigns', 'bg-pink-800 text-white', 20], ['Creative Flow', 'bg-rose-800 text-white', 30], ['Content Strategy', 'bg-purple-800 text-white', 40], ['Engagement', 'bg-slate-900 text-white', 50],
+  ['Prospecting', 'bg-sky-800 text-white', 10], ['Outreach', 'bg-blue-900 text-white', 20], ['Negotiation', 'bg-emerald-800 text-white', 30], ['Closings', 'bg-indigo-800 text-white', 40], ['Pipeline Review', 'bg-slate-900 text-white', 50],
+  ['Field Prep', 'bg-teal-800 text-white', 10], ['Clinic Visits', 'bg-blue-800 text-white', 20], ['Product Demos & Reporting', 'bg-indigo-800 text-white', 30], ['Inventory & Relax', 'bg-purple-800 text-white', 50],
+  ['Learning Ready', 'bg-sky-800 text-white', 10], ['Academics I', 'bg-blue-800 text-white', 20], ['Academics II', 'bg-indigo-800 text-white', 30], ['Review & Rest', 'bg-purple-800 text-white', 50],
+  ['Retention', 'bg-sky-800 text-white', 10], ['Focus Block', 'bg-blue-800 text-white', 20], ['Academic Application', 'bg-indigo-800 text-white', 30], ['Extracurricular', 'bg-purple-800 text-white', 50], ['Mastery', 'bg-slate-900 text-white', 50],
+  ['Lesson Logic', 'bg-sky-800 text-white', 10], ['Instruction', 'bg-blue-800 text-white', 20], ['Evaluation', 'bg-emerald-800 text-white', 30], ['Grading', 'bg-orange-800 text-white', 40], ['Prep', 'bg-slate-800 text-white', 50],
+  ['Pipeline', 'bg-sky-800 text-white', 10], ['Billable Work', 'bg-indigo-800 text-white', 20], ['Fuel', 'bg-orange-800 text-white', 30], ['Admin', 'bg-purple-800 text-white', 40], ['Close Out', 'bg-slate-900 text-white', 50],
+  ['Domestic Start', 'bg-sky-800 text-white', 10], ['Daily Admin', 'bg-emerald-800 text-white', 20], ['midday', 'bg-orange-800 text-white', 30], ['Skills/Hobbies', 'bg-rose-800 text-white', 40], ['Wrap Up', 'bg-indigo-800 text-white', 50],
+  ['Transit & Prep', 'bg-amber-900 text-amber-100 border-amber-500/50', 15], ['Work & Academics', 'bg-blue-800 text-white', 20], ['Morning Work Sprint', 'bg-blue-800 text-white', 20], ['Nutrition & Energy', 'bg-teal-800 text-white', 30], ['Midday Nutrition & Recharge', 'bg-teal-800 text-white', 30], ['Deep Focus & Study', 'bg-violet-900 text-violet-100 border-violet-500/50', 45], ['Evening Custom', 'bg-slate-800 text-white', 55],
+  ['Morning Prep', 'bg-sky-800 text-white', 10], ['Morning Recovery', 'bg-sky-800 text-white', 10], ['Morning Routine', 'bg-sky-800 text-white', 10], ['Work & Focus', 'bg-emerald-800 text-white', 20], ['Primary Work Session', 'bg-emerald-800 text-white', 20], ['Breaks & Meals', 'bg-orange-800 text-white', 30], ['Lunch Break', 'bg-orange-800 text-white', 30], ['Afternoon Session', 'bg-indigo-800 text-white', 40], ['Afternoon Life Admin & Recharge', 'bg-indigo-800 text-white', 30], ['Health & Wellness', 'bg-rose-800 text-white', 50], ['Post-Work Decompression', 'bg-slate-800 text-white', 50], ['Evening Wind-down', 'bg-indigo-800 text-white', 60], ['Evening Routine', 'bg-indigo-800 text-white', 60], ['Entertainment & Gaming', 'bg-indigo-900 text-white', 75], ['Bedtime Routine', 'bg-slate-800 text-white', 80], ['Evening & Bedtime', 'bg-slate-800 text-white', 80], ['Evening & Bedtime Reset', 'bg-slate-800 text-white', 80], ['Default', 'bg-slate-800 text-white', 99],
+];
 
-    // MOVERS & Legacy Protocols
-    'Morning Primer': { color: 'bg-emerald-900 text-emerald-100 border-emerald-500/50', order: 5 },
-    'Morning Activation': { color: 'bg-emerald-900 text-emerald-100 border-emerald-500/50', order: 5 },
-    'MOVERS Protocol': { color: 'bg-emerald-900 text-emerald-100 border-emerald-500/50', order: 5 },
-    // The 4 Primary Reformers Tuned Routine Blocks
-    'Morning Protocol': { color: 'bg-emerald-900 text-emerald-100 border-emerald-500/50', order: 10 },
-    'Afternoon Execution': { color: 'bg-blue-900 text-blue-100 border-blue-500/50', order: 30 },
-    'Evening Recharge & Growth': { color: 'bg-purple-900 text-purple-100 border-purple-500/50', order: 55 },
-    'Night Restoration': { color: 'bg-indigo-950 text-indigo-100 border-indigo-500/50', order: 80 },
-    "Day's End Recovery": { color: 'bg-indigo-950 text-indigo-100 border-indigo-500/50', order: 78 },
-    'Evening Restorer Block': { color: 'bg-indigo-950 text-indigo-100 border-indigo-500/50', order: 78 },
-    'Evening Protocol': { color: 'bg-indigo-950 text-indigo-100 border-indigo-500/50', order: 78 },
-    
-    // Creative Professional
-    'Morning Kickstart': { color: 'bg-indigo-800 text-white', order: 10 },
-    'Pre-Production': { color: 'bg-blue-800 text-white', order: 20 },
-    'Production Block': { color: 'bg-cyan-800 text-white', order: 25 },
-    'Post-Production': { color: 'bg-purple-800 text-white', order: 40 },
-    'Evening & Close': { color: 'bg-slate-800 text-white', order: 50 },
-    'Concept Phase': { color: 'bg-indigo-800 text-white', order: 10 },
-    'Visual Research': { color: 'bg-blue-800 text-white', order: 20 },
-    'Interface Design': { color: 'bg-cyan-800 text-white', order: 25 },
-    'Iteration': { color: 'bg-purple-800 text-white', order: 40 },
-    'Morning Flow': { color: 'bg-indigo-800 text-white', order: 10 },
-    'Studio Foundation': { color: 'bg-blue-800 text-white', order: 20 },
-    'Execution': { color: 'bg-cyan-800 text-white', order: 25 },
-    'Management': { color: 'bg-purple-800 text-white', order: 40 },
-    'Reflection': { color: 'bg-slate-800 text-white', order: 50 },
-    'Early Draft': { color: 'bg-indigo-800 text-white', order: 10 },
-    'Research Block': { color: 'bg-blue-800 text-white', order: 20 },
-    'Core Writing': { color: 'bg-cyan-800 text-white', order: 25 },
-    'Polishing': { color: 'bg-purple-800 text-white', order: 40 },
-    'Creative Rest': { color: 'bg-slate-800 text-white', order: 50 },
-    
-    // Technical Professional
-    'System Initialization': { color: 'bg-amber-800 text-white', order: 10 },
-    'Sync & Sprint': { color: 'bg-orange-800 text-white', order: 20 },
-    'Architecture & Logic': { color: 'bg-rose-800 text-white', order: 30 },
-    'Deployment & Decompression': { color: 'bg-indigo-800 text-white', order: 50 },
-    'Boot Sequence': { color: 'bg-amber-800 text-white', order: 10 },
-    'Deep Logic': { color: 'bg-orange-800 text-white', order: 20 },
-    'Sync & Lunch': { color: 'bg-rose-800 text-white', order: 30 },
-    'Architecture': { color: 'bg-indigo-800 text-white', order: 40 },
-    'Maintenance': { color: 'bg-slate-800 text-white', order: 50 },
-    'Rest Mode': { color: 'bg-slate-900 text-white', order: 80 },
-    'Preparation': { color: 'bg-teal-800 text-white', order: 10 },
-    'Clinical Rounds': { color: 'bg-blue-800 text-white', order: 20 },
-    'Nutrition': { color: 'bg-indigo-800 text-white', order: 30 },
-    'Updates': { color: 'bg-purple-800 text-white', order: 40 },
-    'Decompression': { color: 'bg-slate-800 text-white', order: 50 },
-    'Monitoring': { color: 'bg-amber-800 text-white', order: 10 },
-    'Infrastructure': { color: 'bg-orange-800 text-white', order: 20 },
-    'Troubleshooting': { color: 'bg-rose-800 text-white', order: 30 },
-    'Tickets': { color: 'bg-indigo-800 text-white', order: 40 },
-    'System Lock': { color: 'bg-slate-800 text-white', order: 50 },
-    'Hypothesis': { color: 'bg-emerald-800 text-white', order: 10 },
-    'Lab Session': { color: 'bg-blue-800 text-white', order: 20 },
-    'Analysis': { color: 'bg-indigo-800 text-white', order: 25 },
-    'Computation': { color: 'bg-purple-800 text-white', order: 40 },
-    'Peer Review': { color: 'bg-slate-800 text-white', order: 50 },
-    
-    // Business Professional
-    'Visionary Morning': { color: 'bg-sky-800 text-white', order: 10 },
-    'Strategic Execution': { color: 'bg-blue-900 text-white', order: 20 },
-    'Operations': { color: 'bg-emerald-800 text-white', order: 30 },
-    'Networking & Rest': { color: 'bg-slate-900 text-white', order: 50 },
-    'Late Hustle': { color: 'bg-rose-900 text-white', order: 70 },
-    'Vision Block': { color: 'bg-sky-800 text-white', order: 10 },
-    'High Stakes': { color: 'bg-blue-900 text-white', order: 20 },
-    'Operation': { color: 'bg-emerald-800 text-white', order: 30 },
-    'Business Development': { color: 'bg-indigo-800 text-white', order: 40 },
-    'Networking': { color: 'bg-slate-900 text-white', order: 50 },
-    'Route Planning': { color: 'bg-teal-800 text-white', order: 10 },
-    'Field Execution': { color: 'bg-blue-800 text-white', order: 20 },
-    'Review': { color: 'bg-indigo-800 text-white', order: 50 },
-    'CRM Reporting': { color: 'bg-purple-800 text-white', order: 40 },
-    'Inventory': { color: 'bg-slate-800 text-white', order: 50 },
-    'Discovery': { color: 'bg-sky-800 text-white', order: 10 },
-    'Recommendations': { color: 'bg-emerald-800 text-white', order: 30 },
-    'Deliverables': { color: 'bg-indigo-800 text-white', order: 40 },
-    'Strategy Sync': { color: 'bg-slate-900 text-white', order: 50 },
-    'Allocation': { color: 'bg-sky-800 text-white', order: 10 },
-    'Personnel': { color: 'bg-blue-900 text-white', order: 20 },
-    'Reporting': { color: 'bg-emerald-800 text-white', order: 30 },
-    'Coordination': { color: 'bg-indigo-800 text-white', order: 40 },
-    'Analytics': { color: 'bg-sky-800 text-white', order: 10 },
-    'Campaigns': { color: 'bg-pink-800 text-white', order: 20 },
-    'Creative Flow': { color: 'bg-rose-800 text-white', order: 30 },
-    'Content Strategy': { color: 'bg-purple-800 text-white', order: 40 },
-    'Engagement': { color: 'bg-slate-900 text-white', order: 50 },
-    'Prospecting': { color: 'bg-sky-800 text-white', order: 10 },
-    'Outreach': { color: 'bg-blue-900 text-white', order: 20 },
-    'Negotiation': { color: 'bg-emerald-800 text-white', order: 30 },
-    'Closings': { color: 'bg-indigo-800 text-white', order: 40 },
-    'Pipeline Review': { color: 'bg-slate-900 text-white', order: 50 },
-    
-    // Medical Rep / On-the-Go
-    'Field Prep': { color: 'bg-teal-800 text-white', order: 10 },
-    'Clinic Visits': { color: 'bg-blue-800 text-white', order: 20 },
-    'Product Demos & Reporting': { color: 'bg-indigo-800 text-white', order: 30 },
-    'Inventory & Relax': { color: 'bg-purple-800 text-white', order: 50 },
-    
-    // Student
-    'Learning Ready': { color: 'bg-sky-800 text-white', order: 10 },
-    'Academics I': { color: 'bg-blue-800 text-white', order: 20 },
-    'Academics II': { color: 'bg-indigo-800 text-white', order: 30 },
-    'Review & Rest': { color: 'bg-purple-800 text-white', order: 50 },
-    'Retention': { color: 'bg-sky-800 text-white', order: 10 },
-    'Focus Block': { color: 'bg-blue-800 text-white', order: 20 },
-    'Academic Application': { color: 'bg-indigo-800 text-white', order: 30 },
-    'Extracurricular': { color: 'bg-purple-800 text-white', order: 50 },
-    'Mastery': { color: 'bg-slate-900 text-white', order: 50 },
+export const categoryConfig: { [key: string]: { color: string; order: number } } = Object.fromEntries(
+  CAT_SPECS.map(([name, color, order]) => [name, { color, order }])
+);
 
-    // Education & Others
-    'Lesson Logic': { color: 'bg-sky-800 text-white', order: 10 },
-    'Instruction': { color: 'bg-blue-800 text-white', order: 20 },
-    'Evaluation': { color: 'bg-emerald-800 text-white', order: 30 },
-    'Grading': { color: 'bg-orange-800 text-white', order: 40 },
-    'Prep': { color: 'bg-slate-800 text-white', order: 50 },
-    'Pipeline': { color: 'bg-sky-800 text-white', order: 10 },
-    'Billable Work': { color: 'bg-indigo-800 text-white', order: 20 },
-    'Fuel': { color: 'bg-orange-800 text-white', order: 30 },
-    'Admin': { color: 'bg-purple-800 text-white', order: 40 },
-    'Close Out': { color: 'bg-slate-900 text-white', order: 50 },
-    'Domestic Start': { color: 'bg-sky-800 text-white', order: 10 },
-    'Daily Admin': { color: 'bg-emerald-800 text-white', order: 20 },
-    'midday': { color: 'bg-orange-800 text-white', order: 30 },
-    'Skills/Hobbies': { color: 'bg-rose-800 text-white', order: 40 },
-    'Wrap Up': { color: 'bg-indigo-800 text-white', order: 50 },
+const TIME_BLOCK_GROUPS: Array<[number, number, string[]]> = [
+  [5.5, 7.5, ['Morning Activation & Primer']],
+  [7.5, 9.0, ['Morning Transition & Prep']],
+  [9.0, 13.0, ['Deep Focus: Morning Sprint', 'Work & Academics', 'Morning Work Sprint', 'Sync & Sprint', 'Deep Logic', 'Clinic Visits', 'Field Execution', 'Analysis', 'Personnel', 'Campaigns', 'Outreach', 'Focus Block', 'Academics I', 'Instruction', 'Billable Work', 'Daily Admin', 'Infrastructure', 'Lab Session', 'Primary Work Session', 'Work & Focus']],
+  [13.0, 14.5, ['Mid-Day Recovery & Lunch', 'Nutrition & Energy', 'Midday Nutrition & Recharge', 'Recommendations', 'Reporting', 'Creative Flow', 'Negotiation', 'Evaluation', 'Fuel', 'midday', 'Nutrition', 'Troubleshooting', 'Breaks & Meals', 'Sync & Lunch']],
+  [14.5, 17.5, ['Afternoon Strategic Execution', 'Afternoon Execution']],
+  [17.5, 19.5, ['Evening Transition & Fitness']],
+  [19.5, 22.0, ['Evening Growth & Creative']],
+  [22.0, 24.0, ['Night Restoration & Sleep', 'Night Restoration', 'Bedtime Routine', 'Rest Mode', 'Evening & Bedtime', 'Evening & Bedtime Reset']],
+  [6, 7.5, ['Morning Primer', 'Morning Activation', 'MOVERS Protocol']],
+  [5.5, 7.0, ['Morning Protocol']],
+  [5, 7, ['Pre-Shift Routine']],
+  [6, 8, ['Visionary Morning', 'Vision Block', 'Preparation']],
+  [6, 8.5, ['Morning Prep', 'Morning Routine']],
+  [7.0, 8.5, ['Morning Kickstart']],
+  [8.5, 9.0, ['Transit & Prep']],
+  [17.5, 19.0, ['Deep Focus & Study']],
+  [19.0, 20.5, ['Evening Custom']],
+  [17.5, 22.0, ['Evening Recharge & Growth']],
+  [6.5, 8.5, ['Concept Phase', 'Morning Flow', 'Early Draft']],
+  [7, 9, ['System Initialization', 'Boot Sequence', 'Field Prep', 'Route Planning', 'Discovery', 'Allocation', 'Analytics', 'Prospecting', 'Retention', 'Learning Ready', 'Lesson Logic', 'Pipeline', 'Domestic Start', 'Monitoring', 'Hypothesis']],
+  [7, 11, ['Morning Recovery']],
+  [8, 13, ['Strategic Execution', 'High Stakes', 'Clinical Rounds']],
+  [8.5, 10.5, ['Pre-Production', 'Visual Research', 'Studio Foundation', 'Research Block']],
+  [10.5, 13.5, ['Production Block', 'Interface Design', 'Execution', 'Core Writing']],
+  [9, 17, ['On the Road']],
+  [7, 18, ['During Shift']],
+  [13, 18, ['Operations', 'Operation', 'Product Demos & Reporting', 'Academic Application', 'Academics II']],
+  [13, 17, ['Architecture & Logic']],
+  [13, 14, ['Lunch Break']],
+  [11, 18, ['Afternoon Life Admin & Recharge']],
+  [13.5, 18, ['Post-Production', 'Iteration', 'Management', 'Polishing']],
+  [14.5, 18, ['Deliverables', 'Coordination', 'Content Strategy', 'Closings', 'Grading', 'Admin', 'Skills/Hobbies', 'Updates', 'Tickets', 'Computation', 'Architecture', 'Business Development', 'CRM Reporting']],
+  [14, 18, ['Afternoon Session']],
+  [18, 19, ['Networking & Rest', 'Evening & Close', 'Inventory & Relax', 'Review & Rest', 'Extracurricular', 'Strategy Sync', 'Review', 'Engagement', 'Pipeline Review', 'Prep', 'Close Out', 'Wrap Up', 'Decompression', 'Post-Shift Decompression', 'System Lock', 'Peer Review', 'Post-Work Decompression', 'Reflection', 'Creative Rest', 'Maintenance', 'Networking', 'Inventory', 'Mastery']],
+  [17, 19, ['Deployment & Decompression', 'Post-Work Admin']],
+  [14.5, 19, ['Health & Wellness']],
+  [19, 21, ['Evening Wind-down', 'Evening Routine']],
+  [21, 22, ['Late Hustle', 'Entertainment & Gaming']],
+  [21, 22.5, ["Day's End Recovery", 'Evening Restorer Block', 'Evening Protocol']],
+];
 
-    // Interactive Tuner & Scheduled Categories
-    'Transit & Prep': { color: 'bg-amber-900 text-amber-100 border-amber-500/50', order: 15 },
-    'Work & Academics': { color: 'bg-blue-800 text-white', order: 20 },
-    'Morning Work Sprint': { color: 'bg-blue-800 text-white', order: 20 },
-    'Nutrition & Energy': { color: 'bg-teal-800 text-white', order: 30 },
-    'Midday Nutrition & Recharge': { color: 'bg-teal-800 text-white', order: 30 },
-    'Deep Focus & Study': { color: 'bg-violet-900 text-violet-100 border-violet-500/50', order: 45 },
-    'Evening Custom': { color: 'bg-slate-800 text-white', order: 55 },
-
-    // Day Off & Fallbacks
-    'Morning Prep': { color: 'bg-sky-800 text-white', order: 10 },
-    'Morning Recovery': { color: 'bg-sky-800 text-white', order: 10 },
-    'Morning Routine': { color: 'bg-sky-800 text-white', order: 10 },
-    'Work & Focus': { color: 'bg-emerald-800 text-white', order: 20 },
-    'Primary Work Session': { color: 'bg-emerald-800 text-white', order: 20 },
-    'Breaks & Meals': { color: 'bg-orange-800 text-white', order: 30 },
-    'Lunch Break': { color: 'bg-orange-800 text-white', order: 30 },
-    'Afternoon Session': { color: 'bg-indigo-800 text-white', order: 40 },
-    'Afternoon Life Admin & Recharge': { color: 'bg-indigo-800 text-white', order: 30 },
-    'Health & Wellness': { color: 'bg-rose-800 text-white', order: 50 },
-    'Post-Work Decompression': { color: 'bg-slate-800 text-white', order: 50 },
-    'Evening Wind-down': { color: 'bg-indigo-800 text-white', order: 60 },
-    'Evening Routine': { color: 'bg-indigo-800 text-white', order: 60 },
-    'Entertainment & Gaming': { color: 'bg-indigo-900 text-white', order: 75 },
-    'Bedtime Routine': { color: 'bg-slate-800 text-white', order: 80 },
-    'Evening & Bedtime': { color: 'bg-slate-800 text-white', order: 80 },
-    'Evening & Bedtime Reset': { color: 'bg-slate-800 text-white', order: 80 },
-    'Default': { color: 'bg-slate-800 text-white', order: 99 },
-};
-
-/**
- * Non-overlapping, full-day chronological schedule windows (in 24-hour float format)
- * covering every category across all 18 professions and MOVERS templates.
- */
-export const CATEGORY_TIME_BLOCKS: { [category: string]: { start: number; end: number } } = {
-    // 8 Circadian Sections Time Windows (Float hour format)
-    'Morning Activation & Primer': { start: 5.5, end: 7.5 },
-    'Morning Transition & Prep': { start: 7.5, end: 9.0 },
-    'Deep Focus: Morning Sprint': { start: 9.0, end: 13.0 },
-    'Mid-Day Recovery & Lunch': { start: 13.0, end: 14.5 },
-    'Afternoon Strategic Execution': { start: 14.5, end: 17.5 },
-    'Evening Transition & Fitness': { start: 17.5, end: 19.5 },
-    'Evening Growth & Creative': { start: 19.5, end: 22.0 },
-    'Night Restoration & Sleep': { start: 22.0, end: 24.0 },
-
-    // 5: Early Morning Protocols (6:00 AM - 7:30 AM)
-    'Morning Primer': { start: 6, end: 7.5 },
-    'Morning Activation': { start: 6, end: 7.5 },
-    'MOVERS Protocol': { start: 6, end: 7.5 },
-    'Morning Protocol': { start: 5.5, end: 7.0 },
-
-    // 10: Morning Initialization & Routine Blocks
-    'Pre-Shift Routine': { start: 5, end: 7 },
-    'Visionary Morning': { start: 6, end: 8 },
-    'Vision Block': { start: 6, end: 8 },
-    'Preparation': { start: 6, end: 8 },
-    'Morning Prep': { start: 6, end: 8.5 },
-    'Morning Routine': { start: 6, end: 8.5 },
-    'Morning Kickstart': { start: 7.0, end: 8.5 },
-    'Transit & Prep': { start: 8.5, end: 9.0 },
-    'Work & Academics': { start: 9.0, end: 13.0 },
-    'Morning Work Sprint': { start: 9.0, end: 13.0 },
-    'Nutrition & Energy': { start: 13.0, end: 14.5 },
-    'Midday Nutrition & Recharge': { start: 13.0, end: 14.5 },
-    'Afternoon Execution': { start: 14.5, end: 17.5 },
-    'Deep Focus & Study': { start: 17.5, end: 19.0 },
-    'Evening Custom': { start: 19.0, end: 20.5 },
-    'Evening Recharge & Growth': { start: 17.5, end: 22.0 },
-    'Night Restoration': { start: 22.0, end: 24.0 },
-    'Concept Phase': { start: 6.5, end: 8.5 },
-    'Morning Flow': { start: 6.5, end: 8.5 },
-    'Early Draft': { start: 6.5, end: 8.5 },
-    'System Initialization': { start: 7, end: 9 },
-    'Boot Sequence': { start: 7, end: 9 },
-    'Field Prep': { start: 7, end: 9 },
-    'Route Planning': { start: 7, end: 9 },
-    'Discovery': { start: 7, end: 9 },
-    'Allocation': { start: 7, end: 9 },
-    'Analytics': { start: 7, end: 9 },
-    'Prospecting': { start: 7, end: 9 },
-    'Retention': { start: 7, end: 9 },
-    'Learning Ready': { start: 7, end: 9 },
-    'Lesson Logic': { start: 7, end: 9 },
-    'Pipeline': { start: 7, end: 9 },
-    'Domestic Start': { start: 7, end: 9 },
-    'Monitoring': { start: 7, end: 9 },
-    'Hypothesis': { start: 7, end: 9 },
-    'Morning Recovery': { start: 7, end: 11 },
-
-    // 20-25: Morning Deep Work & Core Execution
-    'Strategic Execution': { start: 8, end: 13 },
-    'High Stakes': { start: 8, end: 13 },
-    'Clinical Rounds': { start: 8, end: 13 },
-    'Pre-Production': { start: 8.5, end: 10.5 },
-    'Visual Research': { start: 8.5, end: 10.5 },
-    'Studio Foundation': { start: 8.5, end: 10.5 },
-    'Research Block': { start: 8.5, end: 10.5 },
-    'Production Block': { start: 10.5, end: 13.5 },
-    'Interface Design': { start: 10.5, end: 13.5 },
-    'Execution': { start: 10.5, end: 13.5 },
-    'Core Writing': { start: 10.5, end: 13.5 },
-    'Sync & Sprint': { start: 9, end: 13 },
-    'Deep Logic': { start: 9, end: 13 },
-    'Clinic Visits': { start: 9, end: 13 },
-    'Field Execution': { start: 9, end: 13 },
-    'Analysis': { start: 9, end: 13 },
-    'Personnel': { start: 9, end: 13 },
-    'Campaigns': { start: 9, end: 13 },
-    'Outreach': { start: 9, end: 13 },
-    'Focus Block': { start: 9, end: 13 },
-    'Academics I': { start: 9, end: 13 },
-    'Instruction': { start: 9, end: 13 },
-    'Billable Work': { start: 9, end: 13 },
-    'Daily Admin': { start: 9, end: 13 },
-    'Infrastructure': { start: 9, end: 13 },
-    'Lab Session': { start: 9, end: 13 },
-    'Primary Work Session': { start: 9, end: 13 },
-    'Work & Focus': { start: 9, end: 13 },
-    'On the Road': { start: 9, end: 17 },
-    'During Shift': { start: 7, end: 18 },
-
-    // 30: Midday, Lunch & Afternoon Operations
-    'Operations': { start: 13, end: 18 },
-    'Operation': { start: 13, end: 18 },
-    'Product Demos & Reporting': { start: 13, end: 18 },
-    'Academic Application': { start: 13, end: 18 },
-    'Academics II': { start: 13, end: 18 },
-    'Architecture & Logic': { start: 13, end: 17 },
-    'Recommendations': { start: 13, end: 14.5 },
-    'Reporting': { start: 13, end: 14.5 },
-    'Creative Flow': { start: 13, end: 14.5 },
-    'Negotiation': { start: 13, end: 14.5 },
-    'Evaluation': { start: 13, end: 14.5 },
-    'Fuel': { start: 13, end: 14.5 },
-    'midday': { start: 13, end: 14.5 },
-    'Nutrition': { start: 13, end: 14.5 },
-    'Troubleshooting': { start: 13, end: 14.5 },
-    'Lunch Break': { start: 13, end: 14 },
-    'Breaks & Meals': { start: 13, end: 14.5 },
-    'Sync & Lunch': { start: 13, end: 14.5 },
-    'Afternoon Life Admin & Recharge': { start: 11, end: 18 },
-
-    // 40: Afternoon Core Work & Deliverables (1:30/2:30 PM - 6:00 PM)
-    'Post-Production': { start: 13.5, end: 18 },
-    'Iteration': { start: 13.5, end: 18 },
-    'Management': { start: 13.5, end: 18 },
-    'Polishing': { start: 13.5, end: 18 },
-    'Deliverables': { start: 14.5, end: 18 },
-    'Coordination': { start: 14.5, end: 18 },
-    'Content Strategy': { start: 14.5, end: 18 },
-    'Closings': { start: 14.5, end: 18 },
-    'Grading': { start: 14.5, end: 18 },
-    'Admin': { start: 14.5, end: 18 },
-    'Skills/Hobbies': { start: 14.5, end: 18 },
-    'Updates': { start: 14.5, end: 18 },
-    'Tickets': { start: 14.5, end: 18 },
-    'Computation': { start: 14.5, end: 18 },
-    'Architecture': { start: 14.5, end: 18 },
-    'Business Development': { start: 14.5, end: 18 },
-    'CRM Reporting': { start: 14.5, end: 18 },
-    'Afternoon Session': { start: 14, end: 18 },
-
-    // 50: Early Evening Warm-up & Decompression (6:00 PM - 7:00 PM)
-    'Networking & Rest': { start: 18, end: 19 },
-    'Evening & Close': { start: 18, end: 19 },
-    'Deployment & Decompression': { start: 17, end: 19 },
-    'Inventory & Relax': { start: 18, end: 19 },
-    'Review & Rest': { start: 18, end: 19 },
-    'Extracurricular': { start: 18, end: 19 },
-    'Strategy Sync': { start: 18, end: 19 },
-    'Review': { start: 18, end: 19 },
-    'Engagement': { start: 18, end: 19 },
-    'Pipeline Review': { start: 18, end: 19 },
-    'Prep': { start: 18, end: 19 },
-    'Close Out': { start: 18, end: 19 },
-    'Wrap Up': { start: 18, end: 19 },
-    'Decompression': { start: 18, end: 19 },
-    'Post-Shift Decompression': { start: 18, end: 19 },
-    'System Lock': { start: 18, end: 19 },
-    'Peer Review': { start: 18, end: 19 },
-    'Health & Wellness': { start: 14.5, end: 19 },
-    'Post-Work Decompression': { start: 18, end: 19 },
-    'Post-Work Admin': { start: 17, end: 19 },
-    'Reflection': { start: 18, end: 19 },
-    'Creative Rest': { start: 18, end: 19 },
-    'Maintenance': { start: 18, end: 19 },
-    'Networking': { start: 18, end: 19 },
-    'Inventory': { start: 18, end: 19 },
-    'Mastery': { start: 18, end: 19 },
-
-    // 60: Evening Wind-down (7:00 PM - 9:00 PM)
-    'Evening Wind-down': { start: 19, end: 21 },
-    'Evening Routine': { start: 19, end: 21 },
-
-    // 70-78: Late Hustle, Entertainment & Evening Recovery Protocols (9:00 PM - 10:00 PM)
-    'Late Hustle': { start: 21, end: 22 },
-    'Entertainment & Gaming': { start: 21, end: 22 },
-    "Day's End Recovery": { start: 21, end: 22.5 },
-    'Evening Restorer Block': { start: 21, end: 22.5 },
-    'Evening Protocol': { start: 21, end: 22.5 },
-
-    // 80: Bedtime Routine (10:00 PM - 12:00 AM)
-    'Bedtime Routine': { start: 22, end: 24 },
-    'Rest Mode': { start: 22, end: 24 },
-    'Evening & Bedtime': { start: 22, end: 24 },
-    'Evening & Bedtime Reset': { start: 22, end: 24 },
-};
+export const CATEGORY_TIME_BLOCKS: { [category: string]: { start: number; end: number } } = Object.fromEntries(
+  TIME_BLOCK_GROUPS.flatMap(([start, end, names]) => names.map((name) => [name, { start, end }]))
+);
 
 export function getCategoryTimeBlock(category: string): { start: number; end: number } {
-    const known = CATEGORY_TIME_BLOCKS[category];
-    if (known) return known;
-
-    const order = categoryConfig[category]?.order ?? 99;
-    if (order <= 5) return { start: 5.5, end: 7.0 };
-    if (order <= 15) return { start: 7.0, end: 8.5 };
-    if (order <= 28) return { start: 8.5, end: 13.0 };
-    if (order <= 35) return { start: 13.0, end: 14.5 };
-    if (order <= 45) return { start: 14.5, end: 17.5 };
-    if (order <= 55) return { start: 17.5, end: 19.5 };
-    if (order <= 65) return { start: 19.5, end: 21.0 };
-    if (order <= 79) return { start: 21.0, end: 22.5 };
-    return { start: 22.5, end: 24.0 };
+  if (CATEGORY_TIME_BLOCKS[category]) return CATEGORY_TIME_BLOCKS[category];
+  const order = categoryConfig[category]?.order ?? 99;
+  if (order <= 5) return { start: 5.5, end: 7.0 };
+  if (order <= 15) return { start: 7.0, end: 8.5 };
+  if (order <= 28) return { start: 8.5, end: 13.0 };
+  if (order <= 35) return { start: 13.0, end: 14.5 };
+  if (order <= 45) return { start: 14.5, end: 17.5 };
+  if (order <= 55) return { start: 17.5, end: 19.5 };
+  if (order <= 65) return { start: 19.5, end: 21.0 };
+  if (order <= 79) return { start: 21.0, end: 22.5 };
+  return { start: 22.5, end: 24.0 };
 }
 
 export const computeCategoryTimeRanges = (
-    presetTasks: Preset,
-    referenceDate: Date = new Date()
+  presetTasks: Preset,
+  referenceDate: Date = new Date()
 ): { [category: string]: { start: Date; end: Date } } => {
-    const ranges: { [category: string]: { start: Date; end: Date } } = {};
-    if (!presetTasks || Object.keys(presetTasks).length === 0) return ranges;
+  const ranges: { [category: string]: { start: Date; end: Date } } = {};
+  if (!presetTasks || Object.keys(presetTasks).length === 0) return ranges;
 
-    // 1. Check if tasks have explicit startTime (from tuned routine)
-    const hasExplicitTimes = Object.values(presetTasks).some(
-        (cat) => cat.tasks && cat.tasks.some((t) => typeof t.startTime === 'string' && t.startTime.includes(':'))
-    );
+  const hasExplicitTimes = Object.values(presetTasks).some(
+    (cat) => cat.tasks?.some((t) => typeof t.startTime === 'string' && t.startTime.includes(':'))
+  );
 
-    if (hasExplicitTimes) {
-        // Find earliest start time across all categories to establish the circadian waking anchor
-        let circadianWakeMins = 1440;
-        Object.values(presetTasks).forEach((cat) => {
-            (cat.tasks || []).forEach((t) => {
-                if (typeof t.startTime === 'string' && t.startTime.includes(':')) {
-                    const [h, m] = t.startTime.split(':').map((v) => parseInt(v, 10));
-                    const mins = (h || 0) * 60 + (m || 0);
-                    if (mins >= 240 && mins < circadianWakeMins) {
-                        circadianWakeMins = mins;
-                    }
-                }
-            });
-        });
-        if (circadianWakeMins === 1440) circadianWakeMins = 360; // 06:00 fallback
-
-        // Helper to map time into continuous circadian minutes (post-midnight is mapped to next day: +1440)
-        const toCircadian = (mins: number) => (mins < circadianWakeMins ? mins + 1440 : mins);
-
-        // Helper to construct a Date on referenceDate or referenceDate + 1 day
-        const toCircadianDate = (circMins: number): Date => {
-            const d = new Date(referenceDate);
-            if (circMins >= 1440) {
-                d.setDate(d.getDate() + 1);
-                circMins -= 1440;
-            }
-            d.setHours(Math.floor(circMins / 60), circMins % 60, 0, 0);
-            return d;
-        };
-
-        Object.keys(presetTasks).forEach((category) => {
-            const tasks = presetTasks[category]?.tasks || [];
-            const timedTasks = tasks.filter((t) => typeof t.startTime === 'string' && t.startTime.includes(':'));
-
-            if (timedTasks.length > 0) {
-                let minStart = 2880;
-                let maxEnd = 0;
-
-                timedTasks.forEach((t) => {
-                    const [h, m] = (t.startTime || '00:00').split(':').map((v) => parseInt(v, 10));
-                    const rawMins = (h || 0) * 60 + (m || 0);
-                    const startCirc = toCircadian(rawMins);
-                    const endCirc = startCirc + (t.duration || 15);
-                    if (startCirc < minStart) minStart = startCirc;
-                    if (endCirc > maxEnd) maxEnd = endCirc;
-                });
-
-                if (minStart < 2880 && maxEnd > 0) {
-                    ranges[category] = {
-                        start: toCircadianDate(minStart),
-                        end: toCircadianDate(maxEnd),
-                    };
-                }
-            }
-        });
-    }
-
-    // 2. Fill any missing categories from CATEGORY_TIME_BLOCKS or categoryConfig order
-    Object.keys(presetTasks).forEach((category) => {
-        if (!ranges[category]) {
-            const block = getCategoryTimeBlock(category);
-
-            const startDate = new Date(referenceDate);
-            startDate.setHours(Math.floor(block.start), Math.round((block.start % 1) * 60), 0, 0);
-
-            const endDate = new Date(referenceDate);
-            if (block.end >= 24) {
-                endDate.setHours(23, 59, 59, 999);
-            } else {
-                endDate.setHours(Math.floor(block.end), Math.round((block.end % 1) * 60), 0, 0);
-            }
-
-            ranges[category] = { start: startDate, end: endDate };
+  if (hasExplicitTimes) {
+    let circadianWakeMins = 1440;
+    Object.values(presetTasks).forEach((cat) => {
+      (cat.tasks || []).forEach((t) => {
+        if (typeof t.startTime === 'string' && t.startTime.includes(':')) {
+          const [h, m] = t.startTime.split(':').map((v) => parseInt(v, 10));
+          const mins = (h || 0) * 60 + (m || 0);
+          if (mins >= 240 && mins < circadianWakeMins) circadianWakeMins = mins;
         }
+      });
     });
+    if (circadianWakeMins === 1440) circadianWakeMins = 360;
 
-    // 3. Mathematical Zero-Overlap Enforcement Pass:
-    // Sort all categories by categoryConfig[order], then chronological start time
-    const sortedCategories = Object.keys(ranges).sort(
-        (a, b) => (categoryConfig[a]?.order ?? 99) - (categoryConfig[b]?.order ?? 99) || ranges[a].start.getTime() - ranges[b].start.getTime()
-    );
-
-    for (let i = 0; i < sortedCategories.length - 1; i++) {
-        const curCat = sortedCategories[i];
-        const nextCat = sortedCategories[i + 1];
-
-        // Ensure next category does not start earlier than current category start
-        if (ranges[nextCat].start.getTime() < ranges[curCat].start.getTime()) {
-            ranges[nextCat].start = new Date(ranges[curCat].end.getTime());
-        }
-
-        // Clamp curCat end to nextCat start so categories are contiguous and zero-overlapping
-        if (ranges[curCat].end.getTime() > ranges[nextCat].start.getTime()) {
-            ranges[curCat].end = new Date(ranges[nextCat].start.getTime());
-        }
-    }
-
-    return ranges;
-};
-
-/**
- * Computes the best recommended category for the current time.
- * - Matches categories whose time window contains `now`.
- * - If multiple match, prefers the one with the latest start time (most specific to current hour),
- *   breaking ties by chronological `categoryConfig[c].order`.
- * - If `completedTaskNamesToday` is provided and all tasks in a category are already completed today,
- *   automatically advances to the next chronological category that has incomplete tasks!
- */
-export const computeActiveCategory = (
-    presetTasks: Preset,
-    categoryTimeRanges: { [category: string]: { start: Date; end: Date } },
-    completedTaskNamesToday?: Set<string>,
-    now: Date = new Date()
-): string | null => {
-    const categories = Object.keys(presetTasks).sort(
-        (a, b) => (categoryConfig[a]?.order || 99) - (categoryConfig[b]?.order || 99)
-    );
-    if (categories.length === 0) return null;
-
-    const hasIncompleteTasks = (cat: string): boolean => {
-        if (!completedTaskNamesToday || completedTaskNamesToday.size === 0) return true;
-        const catTasks = presetTasks[cat]?.tasks || [];
-        if (catTasks.length === 0) return false;
-        return catTasks.some(t => !completedTaskNamesToday.has(t.name.toLowerCase()));
+    const toCircadian = (mins: number) => (mins < circadianWakeMins ? mins + 1440 : mins);
+    const toCircadianDate = (circMins: number): Date => {
+      const d = new Date(referenceDate);
+      if (circMins >= 1440) {
+        d.setDate(d.getDate() + 1);
+        circMins -= 1440;
+      }
+      d.setHours(Math.floor(circMins / 60), circMins % 60, 0, 0);
+      return d;
     };
 
-    // 1. Find all categories whose time window includes `now`
-    const matchingCategories = categories.filter(cat => {
-        const range = categoryTimeRanges[cat];
-        if (!range) return false;
-        return now >= range.start && now <= range.end;
+    Object.keys(presetTasks).forEach((category) => {
+      const timedTasks = (presetTasks[category]?.tasks || []).filter(
+        (t) => typeof t.startTime === 'string' && t.startTime.includes(':')
+      );
+      if (timedTasks.length === 0) return;
+      let minStart = 2880;
+      let maxEnd = 0;
+      timedTasks.forEach((t) => {
+        const [h, m] = (t.startTime || '00:00').split(':').map((v) => parseInt(v, 10));
+        const startCirc = toCircadian((h || 0) * 60 + (m || 0));
+        const endCirc = startCirc + (t.duration || 15);
+        if (startCirc < minStart) minStart = startCirc;
+        if (endCirc > maxEnd) maxEnd = endCirc;
+      });
+      if (minStart < 2880 && maxEnd > 0) {
+        ranges[category] = { start: toCircadianDate(minStart), end: toCircadianDate(maxEnd) };
+      }
     });
+  }
 
-    if (matchingCategories.length > 0) {
-        // Sort matching categories: prefer incomplete categories first, then latest start time, then lowest order
-        const sortedMatches = [...matchingCategories].sort((a, b) => {
-            const aInc = hasIncompleteTasks(a) ? 0 : 1;
-            const bInc = hasIncompleteTasks(b) ? 0 : 1;
-            if (aInc !== bInc) return aInc - bInc;
+  Object.keys(presetTasks).forEach((category) => {
+    if (ranges[category]) return;
+    const block = getCategoryTimeBlock(category);
+    const startDate = new Date(referenceDate);
+    startDate.setHours(Math.floor(block.start), Math.round((block.start % 1) * 60), 0, 0);
+    const endDate = new Date(referenceDate);
+    if (block.end >= 24) endDate.setHours(23, 59, 59, 999);
+    else endDate.setHours(Math.floor(block.end), Math.round((block.end % 1) * 60), 0, 0);
+    ranges[category] = { start: startDate, end: endDate };
+  });
 
-            const aStart = categoryTimeRanges[a]?.start.getTime() || 0;
-            const bStart = categoryTimeRanges[b]?.start.getTime() || 0;
-            if (aStart !== bStart) return bStart - aStart; // Latest start time wins
+  const sortedCategories = Object.keys(ranges).sort(
+    (a, b) =>
+      (categoryConfig[a]?.order ?? 99) - (categoryConfig[b]?.order ?? 99) ||
+      ranges[a].start.getTime() - ranges[b].start.getTime()
+  );
 
-            return (categoryConfig[a]?.order || 99) - (categoryConfig[b]?.order || 99);
-        });
-
-        const bestMatch = sortedMatches[0];
-        if (hasIncompleteTasks(bestMatch)) {
-            return bestMatch;
-        }
-
-        // If all matching categories for the current window are 100% completed,
-        // advance to the next upcoming category that still has incomplete tasks!
-        const bestMatchIdx = categories.indexOf(bestMatch);
-        for (let i = bestMatchIdx + 1; i < categories.length; i++) {
-            if (hasIncompleteTasks(categories[i])) {
-                return categories[i];
-            }
-        }
-        return bestMatch;
+  for (let i = 0; i < sortedCategories.length - 1; i++) {
+    const curCat = sortedCategories[i];
+    const nextCat = sortedCategories[i + 1];
+    if (ranges[nextCat].start.getTime() < ranges[curCat].start.getTime()) {
+      ranges[nextCat].start = new Date(ranges[curCat].end.getTime());
     }
+    if (ranges[curCat].end.getTime() > ranges[nextCat].start.getTime()) {
+      ranges[curCat].end = new Date(ranges[nextCat].start.getTime());
+    }
+  }
+  return ranges;
+};
 
-    // 2. If `now` falls outside defined ranges (e.g. between 12 AM - 6 AM), pick the next upcoming incomplete category
-    const upcoming = categories.find(cat => {
-        const range = categoryTimeRanges[cat];
-        return range && range.start > now && hasIncompleteTasks(cat);
+export const computeActiveCategory = (
+  presetTasks: Preset,
+  categoryTimeRanges: { [category: string]: { start: Date; end: Date } },
+  completedTaskNamesToday?: Set<string>,
+  now: Date = new Date()
+): string | null => {
+  const categories = Object.keys(presetTasks).sort(
+    (a, b) => (categoryConfig[a]?.order || 99) - (categoryConfig[b]?.order || 99)
+  );
+  if (categories.length === 0) return null;
+
+  const hasIncomplete = (cat: string): boolean => {
+    if (!completedTaskNamesToday || completedTaskNamesToday.size === 0) return true;
+    const catTasks = presetTasks[cat]?.tasks || [];
+    return catTasks.length > 0 && catTasks.some((t) => !completedTaskNamesToday.has(t.name.toLowerCase()));
+  };
+
+  const matches = categories.filter((cat) => {
+    const r = categoryTimeRanges[cat];
+    return r && now >= r.start && now <= r.end;
+  });
+
+  if (matches.length > 0) {
+    matches.sort((a, b) => {
+      const incDiff = (hasIncomplete(a) ? 0 : 1) - (hasIncomplete(b) ? 0 : 1);
+      if (incDiff !== 0) return incDiff;
+      const startDiff = (categoryTimeRanges[b]?.start.getTime() || 0) - (categoryTimeRanges[a]?.start.getTime() || 0);
+      return startDiff || (categoryConfig[a]?.order || 99) - (categoryConfig[b]?.order || 99);
     });
-    if (upcoming) return upcoming;
+    const best = matches[0];
+    if (hasIncomplete(best)) return best;
+    const nextIncomplete = categories.slice(categories.indexOf(best) + 1).find(hasIncomplete);
+    return nextIncomplete || best;
+  }
 
-    const firstIncomplete = categories.find(cat => hasIncompleteTasks(cat));
-    return firstIncomplete || categories[0];
+  const upcoming = categories.find((cat) => categoryTimeRanges[cat]?.start > now && hasIncomplete(cat));
+  return upcoming || categories.find(hasIncomplete) || categories[0];
 };
 
 export const getAvailableCategories = () => Object.keys(categoryConfig);
-export const getAvailableIcons = () => ["ListChecks", "Bed", "StretchHorizontal", "Dumbbell", "BrainCircuit", "Mail", "Users", "Coffee", "Footprints", "Wind", "Droplets", "BookOpen", "Utensils", "Target", "Wrench", "ShoppingBag", "Gamepad2", "Eye", "PenTool", "Smartphone", "Car", "Tv", "Apple", "ShowerHead", "Truck", "FileCode", "PenSquare", "Puzzle", "Lightbulb", "Presentation", "BarChart", "ShoppingCart", "Headphones", "Power", "Map", "Wand2", "Camera", "Briefcase", "Megaphone", "Stethoscope", "Laptop", "Code", "FlaskConical", "School", "Network", "GraduationCap", "TrendingUp", "Package", "ClipboardList"];
-
+export const getAvailableIcons = () => [
+  'ListChecks', 'Bed', 'StretchHorizontal', 'Dumbbell', 'BrainCircuit', 'Mail', 'Users', 'Coffee',
+  'Footprints', 'Wind', 'Droplets', 'BookOpen', 'Utensils', 'Target', 'Wrench', 'ShoppingBag',
+  'Gamepad2', 'Eye', 'PenTool', 'Smartphone', 'Car', 'Tv', 'Apple', 'ShowerHead', 'Truck',
+  'FileCode', 'PenSquare', 'Puzzle', 'Lightbulb', 'Presentation', 'BarChart', 'ShoppingCart',
+  'Headphones', 'Power', 'Map', 'Wand2', 'Camera', 'Briefcase', 'Megaphone', 'Stethoscope',
+  'Laptop', 'Code', 'FlaskConical', 'School', 'Network', 'GraduationCap', 'TrendingUp',
+  'Package', 'ClipboardList',
+];
 
 export const applyMoversTemplate = (
-    baseTasks: ReadonlyArray<Omit<UserPresetTask, "id" | "order" | "profession">>,
-    template: 'morning_primer' | 'evening_restorer' = 'morning_primer'
-): Omit<UserPresetTask, "id" | "order" | "profession">[] => {
-    // Filter out existing redundant morning/evening wrappers while preserving Evening Wind-down
-    const filteredBase = baseTasks.filter(t => {
-        const n = t.name.toLowerCase();
-        const cat = (t.category || '').toLowerCase();
-        if (cat === 'evening wind-down') return false; // Will be re-added cleanly in chronological order
-        if (cat === 'bedtime routine') return false;
-        return !n.includes('morning kickstart') &&
-               !n.includes('morning primer') &&
-               !n.includes('evening restorer') &&
-               !n.includes('reading a book') &&
-               !n.includes('journaling') &&
-               !n.includes('meditation');
-    });
+  baseTasks: ReadonlyArray<RoutineItem>,
+  template: 'morning_primer' | 'evening_restorer' = 'morning_primer'
+): RoutineItem[] => {
+  const filteredBase = baseTasks.filter((t) => {
+    const n = t.name.toLowerCase();
+    const cat = (t.category || '').toLowerCase();
+    if (cat === 'evening wind-down' || cat === 'bedtime routine') return false;
+    return (
+      !n.includes('morning kickstart') &&
+      !n.includes('morning primer') &&
+      !n.includes('evening restorer') &&
+      !n.includes('reading a book') &&
+      !n.includes('journaling') &&
+      !n.includes('meditation')
+    );
+  });
 
-    if (template === 'evening_restorer') {
-        // Evening Restorer: (E) at wake-up; 7-9 PM Evening Wind-down; (M + O + V + R + S) in a consolidated recovery block before sleep
-        const morningActivation: Omit<UserPresetTask, "id" | "order" | "profession">[] = [
-            { name: "Make Bed", duration: 5, icon: "Bed", category: "Morning Activation" },
-            { name: "Morning Exercise & Physical Activation (E)", duration: 20, icon: "Dumbbell", category: "Morning Activation" },
-            { name: "Morning Hydration & Shower", duration: 15, icon: "ShowerHead", category: "Morning Activation" },
-            { name: "Set table & Energizing Breakfast", duration: 25, icon: "Utensils", category: "Morning Activation" },
-        ];
+  if (template === 'evening_restorer') {
+    return enrichTasks([
+      ...R([
+        ['Make Bed', 5, 'Bed', 'Morning Activation'],
+        ['Morning Exercise & Physical Activation (E)', 20, 'Dumbbell', 'Morning Activation'],
+        ['Morning Hydration & Shower', 15, 'ShowerHead', 'Morning Activation'],
+        ['Set table & Energizing Breakfast', 25, 'Utensils', 'Morning Activation'],
+      ]),
+      ...filteredBase,
+      ...commonEveningWindDown,
+      ...R([
+        ['Evening Unwind Meditation (M)', 10, 'BrainCircuit', 'Evening Restorer Block'],
+        ['Deep Box Breathing & Oxygenation (O)', 3, 'Wind', 'Evening Restorer Block'],
+        ["Tomorrow's Visualization & Intention Setting (V)", 10, 'Target', 'Evening Restorer Block'],
+        ['Reading Positive & Uplifting Books (R)', 25, 'BookOpen', 'Evening Restorer Block'],
+        ['Reflective Scribing & Gratitude Journal (S)', 15, 'PenSquare', 'Evening Restorer Block'],
+        ['Hygiene & Bed Preparation for Sleep', 10, 'Bed', 'Bedtime Routine'],
+      ]),
+    ]);
+  }
 
-        const eveningRestorerBlock: Omit<UserPresetTask, "id" | "order" | "profession">[] = [
-            ...commonEveningWindDown,
-            { name: "Evening Unwind Meditation (M)", duration: 10, icon: "BrainCircuit", category: "Evening Restorer Block" },
-            { name: "Deep Box Breathing & Oxygenation (O)", duration: 3, icon: "Wind", category: "Evening Restorer Block" },
-            { name: "Tomorrow's Visualization & Intention Setting (V)", duration: 10, icon: "Target", category: "Evening Restorer Block" },
-            { name: "Reading Positive & Uplifting Books (R)", duration: 25, icon: "BookOpen", category: "Evening Restorer Block" },
-            { name: "Reflective Scribing & Gratitude Journal (S)", duration: 15, icon: "PenSquare", category: "Evening Restorer Block" },
-            { name: "Hygiene & Bed Preparation for Sleep", duration: 10, icon: "Bed", category: "Bedtime Routine" },
-        ];
-
-        return enrichTasks([...morningActivation, ...filteredBase, ...eveningRestorerBlock]);
-    } else {
-        // Morning Primer: (M + O + V + E) before core work; 7-9 PM Evening Wind-down; (R + S) at day's end
-        const morningPrimerBlock: Omit<UserPresetTask, "id" | "order" | "profession">[] = [
-            { name: "Make Bed", duration: 5, icon: "Bed", category: "Morning Primer" },
-            { name: "Morning Centering Meditation (M)", duration: 10, icon: "BrainCircuit", category: "Morning Primer" },
-            { name: "Deep Breathing & Morning Hydration (O)", duration: 3, icon: "Wind", category: "Morning Primer" },
-            { name: "Daily Visualization & Mental Rehearsal (V)", duration: 10, icon: "Target", category: "Morning Primer" },
-            { name: "Energizing Exercise & Movement (E)", duration: 15, icon: "Dumbbell", category: "Morning Primer" },
-            { name: "Shower & Fresh", duration: 20, icon: "ShowerHead", category: "Morning Primer" },
-            { name: "Set table & Nutritious Breakfast", duration: 25, icon: "Utensils", category: "Morning Primer" },
-        ];
-
-        const daysEndRecovery: Omit<UserPresetTask, "id" | "order" | "profession">[] = [
-            ...commonEveningWindDown,
-            { name: "Reading Positive & Mindset Expansion (R)", duration: 25, icon: "BookOpen", category: "Day's End Recovery" },
-            { name: "Scribing & Evening Reflection Journal (S)", duration: 15, icon: "PenSquare", category: "Day's End Recovery" },
-            { name: "Setting bed & room prep for night", duration: 5, icon: "Bed", category: "Bedtime Routine" },
-        ];
-
-        return enrichTasks([...morningPrimerBlock, ...filteredBase, ...daysEndRecovery]);
-    }
+  return enrichTasks([
+    ...R([
+      ['Make Bed', 5, 'Bed', 'Morning Primer'],
+      ['Morning Centering Meditation (M)', 10, 'BrainCircuit', 'Morning Primer'],
+      ['Deep Breathing & Morning Hydration (O)', 3, 'Wind', 'Morning Primer'],
+      ['Daily Visualization & Mental Rehearsal (V)', 10, 'Target', 'Morning Primer'],
+      ['Energizing Exercise & Movement (E)', 15, 'Dumbbell', 'Morning Primer'],
+      ['Shower & Fresh', 20, 'ShowerHead', 'Morning Primer'],
+      ['Set table & Nutritious Breakfast', 25, 'Utensils', 'Morning Primer'],
+    ]),
+    ...filteredBase,
+    ...commonEveningWindDown,
+    ...R([
+      ['Reading Positive & Mindset Expansion (R)', 25, 'BookOpen', "Day's End Recovery"],
+      ['Scribing & Evening Reflection Journal (S)', 15, 'PenSquare', "Day's End Recovery"],
+      ['Setting bed & room prep for night', 5, 'Bed', 'Bedtime Routine'],
+    ]),
+  ]);
 };
 
-
-/**
- * Formats a 24-hour time string ("HH:mm") into a 12-hour formatted string ("h:mm AM/PM").
- */
 export function formatTo12h(timeStr: string): string {
   if (!timeStr) return '';
   const [hStr, mStr] = timeStr.split(':');
-  let h = parseInt(hStr, 10);
+  const h = parseInt(hStr, 10);
   if (isNaN(h)) return timeStr;
   const period = h >= 12 ? 'PM' : 'AM';
-  let h12 = h % 12;
-  if (h12 === 0) h12 = 12;
+  const h12 = h % 12 === 0 ? 12 : h % 12;
   return `${h12.toString().padStart(2, '0')}:${mStr || '00'} ${period}`;
 }

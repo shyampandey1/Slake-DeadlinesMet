@@ -479,68 +479,45 @@ export default function GazeTracker({ onPauseToggle, onStop, onSkip, isPaused, i
     ctx.fillText("PRIVACY LOCK: ON", 5, 12);
   };
 
+  const NEXT_CALIB_STEP: Record<string, CalibrationStep> = { pause: "stop", stop: "skip", skip: "complete" };
+
   // Record eye offset for a specific target point
   const calibrateTarget = (target: "pause" | "stop" | "skip") => {
     if (!faceDetected) {
-      toast({
-        title: "No face detected!",
-        description: "Reposition yourself in front of the camera and try again.",
-        variant: "destructive",
-      });
+      toast({ title: "No face detected!", description: "Reposition yourself in front of the camera and try again.", variant: "destructive" });
       return;
     }
-
-    setPoints((prev) => ({
-      ...prev,
-      [target]: { ...currentOffsetRef.current },
-    }));
-
-    toast({
-      title: `${target.toUpperCase()} Registered ✅`,
-      description: "Calibration point saved.",
-    });
-
-    // Advance state machine
-    if (target === "pause") {
-      setCalibrationStep("stop");
-    } else if (target === "stop") {
-      setCalibrationStep("skip");
-    } else if (target === "skip") {
-      setCalibrationStep("complete");
+    setPoints((prev) => ({ ...prev, [target]: { ...currentOffsetRef.current } }));
+    toast({ title: `${target.toUpperCase()} Registered ✅`, description: "Calibration point saved." });
+    const next = NEXT_CALIB_STEP[target];
+    setCalibrationStep(next);
+    if (next === "complete") {
       setStatus("active");
-      toast({
-        title: "Hands-Free Control Engaged! 🚀",
-        description: "Dwell on a button (1.5s) or blink your eyes to click instantly.",
-      });
+      toast({ title: "Hands-Free Control Engaged! 🚀", description: "Dwell on a button (1.5s) or blink your eyes to click instantly." });
     }
   };
 
-  // Skip calibration and use standard presets
-  const skipCalibration = () => {
-    setPoints({
-      pause: { x: 0.05, y: -0.04 },
-      stop: { x: -0.05, y: -0.04 },
-      skip: { x: 0.0, y: 0.04 },
-    });
+  // Activate gaze control (shared between skipCalibration and enableMouseSimulation)
+  const activateGazeControl = (presetPoints: typeof points, isMouse: boolean, msg: { title: string; description: string }) => {
+    if (isMouse) stopCamera();
+    setPoints(presetPoints);
+    setMouseSimMode(isMouse);
     setCalibrationStep("complete");
     setStatus("active");
-    toast({
-      title: "Gaze Configured!",
-      description: "Using standard eye calibration presets.",
-    });
+    toast(msg);
   };
 
-  // Mouse simulated gaze for testing in environment
-  const enableMouseSimulation = () => {
-    stopCamera();
-    setMouseSimMode(true);
-    setStatus("active");
-    setCalibrationStep("complete");
-    toast({
-      title: "Gaze Simulated 🖱",
-      description: "Hover your mouse cursor close to the button icons to simulate gaze. Click to simulate blinks.",
-    });
-  };
+  const skipCalibration = () => activateGazeControl(
+    { pause: { x: 0.05, y: -0.04 }, stop: { x: -0.05, y: -0.04 }, skip: { x: 0.0, y: 0.04 } },
+    false,
+    { title: "Gaze Configured!", description: "Using standard eye calibration presets." }
+  );
+
+  const enableMouseSimulation = () => activateGazeControl(
+    { pause: { x: 0.05, y: -0.04 }, stop: { x: -0.05, y: -0.04 }, skip: { x: 0.0, y: 0.04 } },
+    true,
+    { title: "Gaze Simulated 🖱", description: "Hover your mouse cursor close to the button icons to simulate gaze. Click to simulate blinks." }
+  );
 
   // Mouse move and click listeners for Gaze simulation
   useEffect(() => {
@@ -587,28 +564,14 @@ export default function GazeTracker({ onPauseToggle, onStop, onSkip, isPaused, i
     if (status !== "active" || mouseSimMode) return;
 
     const trackingInterval = setInterval(() => {
-      if (!faceDetected) {
-        setGazeTarget(null);
-        return;
-      }
+      if (!faceDetected) { setGazeTarget(null); return; }
 
       const curr = currentOffsetRef.current;
       const pts = pointsRef.current;
-
-      const distPause = Math.sqrt((curr.x - pts.pause.x) ** 2 + (curr.y - pts.pause.y) ** 2);
-      const distStop = Math.sqrt((curr.x - pts.stop.x) ** 2 + (curr.y - pts.stop.y) ** 2);
-      const distSkip = Math.sqrt((curr.x - pts.skip.x) ** 2 + (curr.y - pts.skip.y) ** 2);
-
-      const minDist = Math.min(distPause, distStop, distSkip);
-      let target: "pause" | "stop" | "skip" | null = null;
-
-      const threshold = 0.08;
-      if (minDist < threshold) {
-        if (minDist === distPause) target = "pause";
-        else if (minDist === distStop) target = "stop";
-        else if (minDist === distSkip) target = "skip";
-      }
-
+      const TARGETS = ["pause", "stop", "skip"] as const;
+      const dists = TARGETS.map((t) => Math.sqrt((curr.x - pts[t].x) ** 2 + (curr.y - pts[t].y) ** 2));
+      const minDist = Math.min(...dists);
+      const target = minDist < 0.08 ? TARGETS[dists.indexOf(minDist)] : null;
       setGazeTarget(target);
     }, 100);
 
@@ -741,44 +704,20 @@ export default function GazeTracker({ onPauseToggle, onStop, onSkip, isPaused, i
             </p>
 
             <div className="flex flex-col gap-3">
-              <div className="flex items-center justify-between p-3 rounded-xl border bg-accent/30">
-                <span className="font-medium text-sm text-foreground">1. PAUSE / PLAY Button</span>
-                <Button 
-                  size="sm"
-                  variant={calibrationStep === "pause" ? "default" : "secondary"}
-                  onClick={() => calibrateTarget("pause")}
-                  disabled={calibrationStep !== "pause"}
-                  className="rounded-full shadow-lg"
-                >
-                  Calibrate
-                </Button>
-              </div>
-
-              <div className="flex items-center justify-between p-3 rounded-xl border bg-accent/30">
-                <span className="font-medium text-sm text-foreground">2. STOP Button</span>
-                <Button 
-                  size="sm"
-                  variant={calibrationStep === "stop" ? "default" : "secondary"}
-                  onClick={() => calibrateTarget("stop")}
-                  disabled={calibrationStep !== "stop"}
-                  className="rounded-full shadow-lg"
-                >
-                  Calibrate
-                </Button>
-              </div>
-
-              <div className="flex items-center justify-between p-3 rounded-xl border bg-accent/30">
-                <span className="font-medium text-sm text-foreground">3. SKIP Button</span>
-                <Button 
-                  size="sm"
-                  variant={calibrationStep === "skip" ? "default" : "secondary"}
-                  onClick={() => calibrateTarget("skip")}
-                  disabled={calibrationStep !== "skip"}
-                  className="rounded-full shadow-lg"
-                >
-                  Calibrate
-                </Button>
-              </div>
+              {(["pause", "stop", "skip"] as const).map((step, i) => (
+                <div key={step} className="flex items-center justify-between p-3 rounded-xl border bg-accent/30">
+                  <span className="font-medium text-sm text-foreground">{i + 1}. {step === "pause" ? "PAUSE / PLAY" : step.toUpperCase()} Button</span>
+                  <Button
+                    size="sm"
+                    variant={calibrationStep === step ? "default" : "secondary"}
+                    onClick={() => calibrateTarget(step)}
+                    disabled={calibrationStep !== step}
+                    className="rounded-full shadow-lg"
+                  >
+                    Calibrate
+                  </Button>
+                </div>
+              ))}
             </div>
 
             <div className="flex gap-2 w-full justify-between mt-8">

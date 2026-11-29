@@ -1,395 +1,261 @@
-
 "use client";
 
 import { useState, useEffect, useCallback, useRef } from 'react';
 import { Howl } from 'howler';
 
-const AUDIO_ENABLED_KEY = 'timerAudioEnabled';
-const SELECTED_SOUND_KEY = 'timerSelectedSound';
-const VOLUME_KEY = 'timerVolume';
+const LS_KEYS = {
+  audioEnabled: 'timerAudioEnabled',
+  sound: 'timerSelectedSound',
+  volume: 'timerVolume',
+  ambEnabled: 'timerAmbientEnabled',
+  ambSound: 'timerSelectedAmbient',
+  ambVolume: 'timerAmbientVolume',
+  stEnabled: 'timerSoundtrackEnabled',
+  stSound: 'timerSelectedSoundtrack',
+  stVolume: 'timerSoundtrackVolume',
+} as const;
 
 const finishSounds = [
-    { name: 'Premium Chime', src: 'synthesized' },
-    { name: 'Vintage Bell', src: 'https://actions.google.com/sounds/v1/alarms/dinner_bell_triangle.ogg' },
-    { name: 'Digital Alarm', src: 'synthesized_digital' },
-    { name: 'Bugle Chime', src: 'https://actions.google.com/sounds/v1/alarms/bugle_tune.ogg' },
+  { name: 'Premium Chime', src: 'synthesized' },
+  { name: 'Vintage Bell', src: 'https://actions.google.com/sounds/v1/alarms/dinner_bell_triangle.ogg' },
+  { name: 'Digital Alarm', src: 'synthesized_digital' },
+  { name: 'Bugle Chime', src: 'https://actions.google.com/sounds/v1/alarms/bugle_tune.ogg' },
 ];
 
-const AMBIENT_ENABLED_KEY = 'timerAmbientEnabled';
-const SELECTED_AMBIENT_KEY = 'timerSelectedAmbient';
-const AMBIENT_VOLUME_KEY = 'timerAmbientVolume';
-
-const SOUNDTRACK_ENABLED_KEY = 'timerSoundtrackEnabled';
-const SELECTED_SOUNDTRACK_KEY = 'timerSelectedSoundtrack';
-const SOUNDTRACK_VOLUME_KEY = 'timerSoundtrackVolume';
-
 export const ambientSounds = [
-    { name: 'Rain', src: 'https://actions.google.com/sounds/v1/weather/rain_heavy_loud.ogg' },
-    { name: 'Forest', src: 'https://actions.google.com/sounds/v1/ambiences/forest_morning_with_birds.ogg' },
-    { name: 'Cafe', src: 'https://actions.google.com/sounds/v1/ambiences/coffee_shop.ogg' },
+  { name: 'Rain', src: 'https://actions.google.com/sounds/v1/weather/rain_heavy_loud.ogg' },
+  { name: 'Forest', src: 'https://actions.google.com/sounds/v1/ambiences/forest_morning_with_birds.ogg' },
+  { name: 'Cafe', src: 'https://actions.google.com/sounds/v1/ambiences/coffee_shop.ogg' },
 ];
 
 export const soundtracks = [
-    { name: 'Deep Focus (Ocean)', src: 'https://actions.google.com/sounds/v1/water/waves_crashing_on_rock_beach.ogg' },
+  { name: 'Deep Focus (Ocean)', src: 'https://actions.google.com/sounds/v1/water/waves_crashing_on_rock_beach.ogg' },
 ];
 
+const readLS = (key: string): string | null => {
+  try { return localStorage.getItem(key); } catch { return null; }
+};
 
+const writeLS = (key: string, val: string) => {
+  try { localStorage.setItem(key, val); } catch { /* ignore storage errors */ }
+};
+
+const getAudioCtx = () => {
+  const Ctx = (window as any).AudioContext || (window as any).webkitAudioContext;
+  return Ctx ? new Ctx() as AudioContext : null;
+};
+
+function playSynthesizedChime(vol: number) {
+  try {
+    const ctx = getAudioCtx();
+    if (!ctx) return;
+    const masterGain = ctx.createGain();
+    masterGain.gain.setValueAtTime(vol, ctx.currentTime);
+    masterGain.gain.exponentialRampToValueAtTime(0.0001, ctx.currentTime + 4);
+    masterGain.connect(ctx.destination);
+
+    [880, 1320, 1760, 2200].forEach((f, i) => {
+      const osc = ctx.createOscillator();
+      const g = ctx.createGain();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(f, ctx.currentTime);
+      osc.frequency.exponentialRampToValueAtTime(f * 0.99, ctx.currentTime + 4);
+      g.gain.setValueAtTime(0.3 / (i + 1), ctx.currentTime);
+      g.gain.exponentialRampToValueAtTime(0.0001, ctx.currentTime + 4);
+      osc.connect(g).connect(masterGain);
+      osc.start();
+      osc.stop(ctx.currentTime + 4);
+    });
+    setTimeout(() => ctx.close(), 5000);
+  } catch (e) { console.warn("Chime synthesis failed", e); }
+}
+
+function playSynthesizedTick(vol: number) {
+  try {
+    const ctx = getAudioCtx();
+    if (!ctx) return;
+    const playClick = (time: number) => {
+      const osc = ctx.createOscillator();
+      const g = ctx.createGain();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(2000, time);
+      osc.frequency.exponentialRampToValueAtTime(500, time + 0.03);
+      g.gain.setValueAtTime(vol * 0.4, time);
+      g.gain.exponentialRampToValueAtTime(0.0001, time + 0.03);
+      osc.connect(g).connect(ctx.destination);
+      osc.start(time);
+      osc.stop(time + 0.03);
+    };
+    playClick(ctx.currentTime);
+    playClick(ctx.currentTime + 0.08);
+    setTimeout(() => ctx.close(), 200);
+  } catch (e) { console.warn("Tick synthesis failed", e); }
+}
+
+function playSynthesizedDigitalAlarm(vol: number) {
+  try {
+    const ctx = getAudioCtx();
+    if (!ctx) return;
+    const adjustedVol = Math.min(vol * 1.5, 1.0);
+    const playBeep = (time: number) => {
+      const osc = ctx.createOscillator();
+      const g = ctx.createGain();
+      osc.type = 'square';
+      osc.frequency.setValueAtTime(1000, time);
+      g.gain.setValueAtTime(0, time);
+      g.gain.linearRampToValueAtTime(adjustedVol, time + 0.02);
+      g.gain.setValueAtTime(adjustedVol, time + 0.15);
+      g.gain.exponentialRampToValueAtTime(0.0001, time + 0.2);
+      osc.connect(g).connect(ctx.destination);
+      osc.start(time);
+      osc.stop(time + 0.25);
+    };
+    for (let i = 0; i < 4; i++) {
+      const t = ctx.currentTime + i;
+      playBeep(t);
+      playBeep(t + 0.25);
+      playBeep(t + 0.5);
+    }
+    setTimeout(() => ctx.close(), 4500);
+  } catch (e) { console.warn("Digital alarm synthesis failed", e); }
+}
+
+/** Manages finish chime, ambient loop, and focus soundtrack preferences + Howler playback. */
 export function useAudioSettings() {
   const [isAudioEnabled, setIsAudioEnabled] = useState(true);
-  const [selectedSound, setSelectedSound] = useState(finishSounds[0].name);
-  const [volume, setVolumeState] = useState([1.0]); // higher default for "loud" chime
-  
+  const [selectedSound, setSelectedSoundState] = useState(finishSounds[0].name);
+  const [volume, setVolumeState] = useState([1.0]);
+
   const [isAmbientEnabled, setIsAmbientEnabled] = useState(false);
-  const [selectedAmbient, setSelectedAmbient] = useState(ambientSounds[0].name);
+  const [selectedAmbient, setSelectedAmbientState] = useState(ambientSounds[0].name);
   const [ambientVolume, setAmbientVolumeState] = useState([0.5]);
-  
+
   const [isSoundtrackEnabled, setIsSoundtrackEnabled] = useState(false);
-  const [selectedSoundtrack, setSelectedSoundtrack] = useState(soundtracks[0].name);
+  const [selectedSoundtrack, setSelectedSoundtrackState] = useState(soundtracks[0].name);
   const [soundtrackVolume, setSoundtrackVolumeState] = useState([0.3]);
+
+  const [isPreviewingAmbient, setIsPreviewingAmbient] = useState(false);
+  const [isPreviewingSoundtrack, setIsPreviewingSoundtrack] = useState(false);
+  const [isInitialized, setIsInitialized] = useState(false);
 
   const soundInstances = useRef<{ [key: string]: Howl }>({});
   const ambientInstances = useRef<{ [key: string]: Howl }>({});
   const soundtrackInstances = useRef<{ [key: string]: Howl }>({});
-  
-  const [isInitialized, setIsInitialized] = useState(false);
-
-  // Define synthesis functions outside of the return to keep them stable
-  const playSynthesizedChime = useCallback((vol: number) => {
-    try {
-      const AudioContext = (window as any).AudioContext || (window as any).webkitAudioContext;
-      if (!AudioContext) return;
-      const ctx = new AudioContext();
-      const masterGain = ctx.createGain();
-      masterGain.gain.setValueAtTime(vol, ctx.currentTime);
-      masterGain.gain.exponentialRampToValueAtTime(0.0001, ctx.currentTime + 4);
-      masterGain.connect(ctx.destination);
-
-      // Create a rich "tin" sound with harmonics
-      const frequencies = [880, 1320, 1760, 2200];
-      frequencies.forEach((f, i) => {
-        const osc = ctx.createOscillator();
-        const g = ctx.createGain();
-        osc.type = 'sine';
-        osc.frequency.setValueAtTime(f, ctx.currentTime);
-        // Add slight frequency drop for a more natural bell sound
-        osc.frequency.exponentialRampToValueAtTime(f * 0.99, ctx.currentTime + 4);
-        
-        g.gain.setValueAtTime(0.3 / (i + 1), ctx.currentTime);
-        g.gain.exponentialRampToValueAtTime(0.0001, ctx.currentTime + 4);
-        
-        osc.connect(g);
-        g.connect(masterGain);
-        osc.start();
-        osc.stop(ctx.currentTime + 4);
-      });
-      
-      setTimeout(() => ctx.close(), 5000);
-    } catch (e) {
-      console.warn("Chime synthesis failed", e);
-    }
-  }, []);
-
-  const playSynthesizedTick = useCallback((vol: number) => {
-    try {
-      const AudioContext = (window as any).AudioContext || (window as any).webkitAudioContext;
-      if (!AudioContext) return;
-      const ctx = new AudioContext();
-      
-      const playClick = (time: number) => {
-        const osc = ctx.createOscillator();
-        const g = ctx.createGain();
-        osc.type = 'sine';
-        osc.frequency.setValueAtTime(2000, time);
-        osc.frequency.exponentialRampToValueAtTime(500, time + 0.03);
-        
-        g.gain.setValueAtTime(vol * 0.4, time);
-        g.gain.exponentialRampToValueAtTime(0.0001, time + 0.03);
-        
-        osc.connect(g);
-        g.connect(ctx.destination);
-        osc.start(time);
-        osc.stop(time + 0.03);
-      };
-
-      // "tik-tik" sound (double click)
-      playClick(ctx.currentTime);
-      playClick(ctx.currentTime + 0.08);
-      
-      setTimeout(() => ctx.close(), 200);
-    } catch (e) {
-      console.warn("Tick synthesis failed", e);
-    }
-  }, []);
-
-  const playSynthesizedDigitalAlarm = useCallback((vol: number) => {
-    try {
-      const AudioContext = (window as any).AudioContext || (window as any).webkitAudioContext;
-      if (!AudioContext) return;
-      const ctx = new AudioContext();
-      
-      const playBeep = (time: number) => {
-        const osc = ctx.createOscillator();
-        const g = ctx.createGain();
-        osc.type = 'square';
-        osc.frequency.setValueAtTime(1000, time);
-        
-        const adjustedVol = Math.min(vol * 1.5, 1.0);
-        
-        g.gain.setValueAtTime(0, time);
-        g.gain.linearRampToValueAtTime(adjustedVol, time + 0.02);
-        g.gain.setValueAtTime(adjustedVol, time + 0.15);
-        g.gain.exponentialRampToValueAtTime(0.0001, time + 0.2);
-        
-        osc.connect(g);
-        g.connect(ctx.destination);
-        osc.start(time);
-        osc.stop(time + 0.25);
-      };
-
-      for (let i = 0; i < 4; i++) {
-          const groupStart = ctx.currentTime + (i * 1.0);
-          playBeep(groupStart);
-          playBeep(groupStart + 0.25);
-          playBeep(groupStart + 0.5);
-      }
-      
-      setTimeout(() => ctx.close(), 4500);
-    } catch (e) {
-      console.warn("Digital alarm synthesis failed", e);
-    }
-  }, []);
-
 
   useEffect(() => {
-    let initialVolume = 1.0;
-    let initialSound = 'Digital Alarm';
-    let initAmbEnabled = false;
-    let initAmbSound = ambientSounds[0].name;
-    let initAmbVol = 0.5;
-    let initStEnabled = false;
-    let initStSound = soundtracks[0].name;
-    let initStVol = 0.3;
+    const pickSound = (key: string, list: { name: string }[], fallback: string) => {
+      const s = readLS(key);
+      return s && list.some(item => item.name === s) ? s : fallback;
+    };
+    const readBool = (key: string, fallback: boolean) => {
+      const v = readLS(key);
+      try { return v !== null ? Boolean(JSON.parse(v)) : fallback; } catch { return fallback; }
+    };
+    const readNum = (key: string, fallback: number) => {
+      const v = readLS(key);
+      const parsed = v !== null ? parseFloat(v) : NaN;
+      return Number.isFinite(parsed) ? parsed : fallback;
+    };
 
-    try {
-      const storedEnabled = localStorage.getItem(AUDIO_ENABLED_KEY);
-      if (storedEnabled !== null) setIsAudioEnabled(JSON.parse(storedEnabled));
-      
-      const storedSound = localStorage.getItem(SELECTED_SOUND_KEY);
-      if (storedSound && finishSounds.some(s => s.name === storedSound)) {
-          initialSound = storedSound;
-      }
-      const storedVolume = localStorage.getItem(VOLUME_KEY);
-      if (storedVolume !== null) initialVolume = parseFloat(storedVolume);
+    const initVol = readNum(LS_KEYS.volume, 1.0);
+    const initAmbVol = readNum(LS_KEYS.ambVolume, 0.5);
+    const initStVol = readNum(LS_KEYS.stVolume, 0.3);
 
-      const storedAmbEnabled = localStorage.getItem(AMBIENT_ENABLED_KEY);
-      if (storedAmbEnabled !== null) initAmbEnabled = JSON.parse(storedAmbEnabled);
-      const storedAmbSound = localStorage.getItem(SELECTED_AMBIENT_KEY);
-      if (storedAmbSound && ambientSounds.some(s => s.name === storedAmbSound)) initAmbSound = storedAmbSound;
-      const storedAmbVol = localStorage.getItem(AMBIENT_VOLUME_KEY);
-      if (storedAmbVol !== null) initAmbVol = parseFloat(storedAmbVol);
-
-      const storedStEnabled = localStorage.getItem(SOUNDTRACK_ENABLED_KEY);
-      if (storedStEnabled !== null) initStEnabled = JSON.parse(storedStEnabled);
-      const storedStSound = localStorage.getItem(SELECTED_SOUNDTRACK_KEY);
-      if (storedStSound && soundtracks.some(s => s.name === storedStSound)) initStSound = storedStSound;
-      const storedStVol = localStorage.getItem(SOUNDTRACK_VOLUME_KEY);
-      if (storedStVol !== null) initStVol = parseFloat(storedStVol);
-
-    } catch (error) {
-      console.warn("Could not access localStorage for audio settings.");
-    }
-    
-    setSelectedSound(initialSound);
-    setVolumeState([initialVolume]);
-    setIsAmbientEnabled(initAmbEnabled);
-    setSelectedAmbient(initAmbSound);
+    setIsAudioEnabled(readBool(LS_KEYS.audioEnabled, true));
+    setSelectedSoundState(pickSound(LS_KEYS.sound, finishSounds, 'Digital Alarm'));
+    setVolumeState([initVol]);
+    setIsAmbientEnabled(readBool(LS_KEYS.ambEnabled, false));
+    setSelectedAmbientState(pickSound(LS_KEYS.ambSound, ambientSounds, ambientSounds[0].name));
     setAmbientVolumeState([initAmbVol]);
-    setIsSoundtrackEnabled(initStEnabled);
-    setSelectedSoundtrack(initStSound);
+    setIsSoundtrackEnabled(readBool(LS_KEYS.stEnabled, false));
+    setSelectedSoundtrackState(pickSound(LS_KEYS.stSound, soundtracks, soundtracks[0].name));
     setSoundtrackVolumeState([initStVol]);
-    
-    // Initialize Finish Sounds (only those that are URLs)
-    finishSounds.forEach(sound => {
-      if (sound.src !== 'synthesized') {
-        soundInstances.current[sound.name] = new Howl({
-          src: [sound.src],
-          html5: true,
-          volume: initialVolume,
-          preload: true,
-        });
-      }
-    });
 
-    ambientSounds.forEach(sound => {
-      ambientInstances.current[sound.name] = new Howl({
-        src: [sound.src],
-        html5: true,
-        volume: initAmbVol,
-        loop: true,
-        preload: true,
+    const mountHowls = (list: { name: string; src: string }[], vol: number, loop: boolean) => {
+      const map: { [key: string]: Howl } = {};
+      list.forEach(s => {
+        if (s.src !== 'synthesized') {
+          map[s.name] = new Howl({ src: [s.src], html5: true, volume: vol, loop, preload: true });
+        }
       });
-    });
+      return map;
+    };
 
-    soundtracks.forEach(sound => {
-      soundtrackInstances.current[sound.name] = new Howl({
-        src: [sound.src],
-        html5: true,
-        volume: initStVol,
-        loop: true,
-        preload: true,
-      });
-    });
-
+    soundInstances.current = mountHowls(finishSounds, initVol, false);
+    ambientInstances.current = mountHowls(ambientSounds, initAmbVol, true);
+    soundtrackInstances.current = mountHowls(soundtracks, initStVol, true);
     setIsInitialized(true);
-    
+
     return () => {
-      Object.values(soundInstances.current).forEach(howl => howl.unload());
-      Object.values(ambientInstances.current).forEach(howl => howl.unload());
-      Object.values(soundtrackInstances.current).forEach(howl => howl.unload());
+      [soundInstances.current, ambientInstances.current, soundtrackInstances.current].forEach(map => {
+        Object.values(map).forEach(h => h.unload());
+      });
     };
   }, []);
 
-  const setAudioEnabledCallback = useCallback((enabled: boolean) => {
-    setIsAudioEnabled(enabled);
-    try {
-      localStorage.setItem(AUDIO_ENABLED_KEY, JSON.stringify(enabled));
-    } catch (error) {
-      console.warn("Could not access localStorage for audio settings.");
-    }
+  const setAudioEnabled = useCallback((v: boolean) => { setIsAudioEnabled(v); writeLS(LS_KEYS.audioEnabled, JSON.stringify(v)); }, []);
+  const setSelectedSound = useCallback((v: string) => { setSelectedSoundState(v); writeLS(LS_KEYS.sound, v); }, []);
+  const setVolume = useCallback((v: number[]) => {
+    setVolumeState([v[0]]);
+    Object.values(soundInstances.current).forEach(h => h.volume(v[0]));
+    writeLS(LS_KEYS.volume, JSON.stringify(v[0]));
   }, []);
 
-  const setSelectedSoundCallback = useCallback((soundName: string) => {
-    setSelectedSound(soundName);
-    try {
-      localStorage.setItem(SELECTED_SOUND_KEY, soundName);
-    } catch (error) {
-      console.warn("Could not access localStorage for audio settings.");
-    }
+  const setAmbientEnabled = useCallback((v: boolean) => { setIsAmbientEnabled(v); writeLS(LS_KEYS.ambEnabled, JSON.stringify(v)); }, []);
+  const setSelectedAmbient = useCallback((v: string) => { setSelectedAmbientState(v); writeLS(LS_KEYS.ambSound, v); }, []);
+  const setAmbientVolume = useCallback((v: number[]) => {
+    setAmbientVolumeState([v[0]]);
+    Object.values(ambientInstances.current).forEach(h => h.volume(v[0]));
+    writeLS(LS_KEYS.ambVolume, JSON.stringify(v[0]));
   }, []);
 
-  const setVolumeCallback = useCallback((newVolume: number[]) => {
-    const vol = newVolume[0];
-    setVolumeState([vol]);
-    Object.values(soundInstances.current).forEach(howl => howl.volume(vol));
-    try {
-      localStorage.setItem(VOLUME_KEY, JSON.stringify(vol));
-    } catch (error) {
-      console.warn("Could not access localStorage for audio settings.");
-    }
+  const setSoundtrackEnabled = useCallback((v: boolean) => { setIsSoundtrackEnabled(v); writeLS(LS_KEYS.stEnabled, JSON.stringify(v)); }, []);
+  const setSelectedSoundtrack = useCallback((v: string) => { setSelectedSoundtrackState(v); writeLS(LS_KEYS.stSound, v); }, []);
+  const setSoundtrackVolume = useCallback((v: number[]) => {
+    setSoundtrackVolumeState([v[0]]);
+    Object.values(soundtrackInstances.current).forEach(h => h.volume(v[0]));
+    writeLS(LS_KEYS.stVolume, JSON.stringify(v[0]));
   }, []);
 
-  const setAmbientEnabledCallback = useCallback((enabled: boolean) => {
-    setIsAmbientEnabled(enabled);
-    try { localStorage.setItem(AMBIENT_ENABLED_KEY, JSON.stringify(enabled)); } catch (e) {}
-  }, []);
-
-  const setSelectedAmbientCallback = useCallback((soundName: string) => {
-    setSelectedAmbient(soundName);
-    try { localStorage.setItem(SELECTED_AMBIENT_KEY, soundName); } catch (e) {}
-  }, []);
-
-  const setAmbientVolumeCallback = useCallback((newVolume: number[]) => {
-    const vol = newVolume[0];
-    setAmbientVolumeState([vol]);
-    Object.values(ambientInstances.current).forEach(howl => howl.volume(vol));
-    try { localStorage.setItem(AMBIENT_VOLUME_KEY, JSON.stringify(vol)); } catch (e) {}
-  }, []);
-
-  const setSoundtrackEnabledCallback = useCallback((enabled: boolean) => {
-    setIsSoundtrackEnabled(enabled);
-    try { localStorage.setItem(SOUNDTRACK_ENABLED_KEY, JSON.stringify(enabled)); } catch (e) {}
-  }, []);
-
-  const setSelectedSoundtrackCallback = useCallback((soundName: string) => {
-    setSelectedSoundtrack(soundName);
-    try { localStorage.setItem(SELECTED_SOUNDTRACK_KEY, soundName); } catch (e) {}
-  }, []);
-
-  const setSoundtrackVolumeCallback = useCallback((newVolume: number[]) => {
-    const vol = newVolume[0];
-    setSoundtrackVolumeState([vol]);
-    Object.values(soundtrackInstances.current).forEach(howl => howl.volume(vol));
-    try { localStorage.setItem(SOUNDTRACK_VOLUME_KEY, JSON.stringify(vol)); } catch (e) {}
-  }, []);
-
-  
-  const playFinish = useCallback(() => {
-    if (!isAudioEnabled || !isInitialized) return;
-    if (selectedSound === 'Premium Chime') {
-      playSynthesizedChime(volume[0]);
-    } else if (selectedSound === 'Digital Alarm') {
-      playSynthesizedDigitalAlarm(volume[0]);
-    } else {
+  const triggerSelectedSound = useCallback((restartHowl: boolean) => {
+    if (!isInitialized) return;
+    if (selectedSound === 'Premium Chime') playSynthesizedChime(volume[0]);
+    else if (selectedSound === 'Digital Alarm') playSynthesizedDigitalAlarm(volume[0]);
+    else {
       const sound = soundInstances.current[selectedSound];
       if (sound) {
+        if (restartHowl) sound.stop();
         sound.play();
       }
     }
-  }, [isAudioEnabled, selectedSound, isInitialized, volume, playSynthesizedChime, playSynthesizedDigitalAlarm]);
+  }, [isInitialized, selectedSound, volume]);
 
-  const playTick = useCallback(() => {
-    if (!isAudioEnabled || !isInitialized) return;
-    playSynthesizedTick(volume[0]);
-  }, [isAudioEnabled, isInitialized, volume, playSynthesizedTick]);
+  const playFinish = useCallback(() => { if (isAudioEnabled) triggerSelectedSound(false); }, [isAudioEnabled, triggerSelectedSound]);
+  const testSound = useCallback(() => triggerSelectedSound(true), [triggerSelectedSound]);
+  const playTick = useCallback(() => { if (isAudioEnabled && isInitialized) playSynthesizedTick(volume[0]); }, [isAudioEnabled, isInitialized, volume]);
 
-  const testSound = useCallback(() => {
+  const toggleBgPreview = useCallback((targetMap: { [k: string]: Howl }, name: string, setActive: (b: boolean) => void) => {
     if (!isInitialized) return;
-    if (selectedSound === 'Premium Chime') {
-      playSynthesizedChime(volume[0]);
-    } else if (selectedSound === 'Digital Alarm') {
-      playSynthesizedDigitalAlarm(volume[0]);
+    const track = targetMap[name];
+    if (!track) return;
+    if (track.playing()) {
+      track.stop();
+      setActive(false);
     } else {
-      const sound = soundInstances.current[selectedSound];
-      if (sound) {
-        sound.stop();
-        sound.play();
-      }
-    }
-  }, [selectedSound, isInitialized, volume, playSynthesizedChime, playSynthesizedDigitalAlarm]);
-
-  const [isPreviewingAmbient, setIsPreviewingAmbient] = useState(false);
-  const [isPreviewingSoundtrack, setIsPreviewingSoundtrack] = useState(false);
-
-  const testAmbient = useCallback(() => {
-    if (!isInitialized) return;
-    const amb = ambientInstances.current[selectedAmbient];
-    if (!amb) return;
-
-    if (amb.playing()) {
-      amb.stop();
-      setIsPreviewingAmbient(false);
-    } else {
-      // Stop all others first
-      Object.values(ambientInstances.current).forEach(h => h.stop());
-      Object.values(soundtrackInstances.current).forEach(h => h.stop());
-      setIsPreviewingSoundtrack(false);
-      
-      amb.play();
-      setIsPreviewingAmbient(true);
-    }
-  }, [selectedAmbient, isInitialized]);
-
-  const testSoundtrack = useCallback(() => {
-    if (!isInitialized) return;
-    const st = soundtrackInstances.current[selectedSoundtrack];
-    if (!st) return;
-
-    if (st.playing()) {
-      st.stop();
-      setIsPreviewingSoundtrack(false);
-    } else {
-      // Stop all others first
       Object.values(ambientInstances.current).forEach(h => h.stop());
       Object.values(soundtrackInstances.current).forEach(h => h.stop());
       setIsPreviewingAmbient(false);
-
-      st.play();
-      setIsPreviewingSoundtrack(true);
+      setIsPreviewingSoundtrack(false);
+      track.play();
+      setActive(true);
     }
-  }, [selectedSoundtrack, isInitialized]);
+  }, [isInitialized]);
+
+  const testAmbient = useCallback(() => toggleBgPreview(ambientInstances.current, selectedAmbient, setIsPreviewingAmbient), [toggleBgPreview, selectedAmbient]);
+  const testSoundtrack = useCallback(() => toggleBgPreview(soundtrackInstances.current, selectedSoundtrack, setIsPreviewingSoundtrack), [toggleBgPreview, selectedSoundtrack]);
+
   const controlBackgroundAudio = useCallback((isPlaying: boolean) => {
     if (!isInitialized) return;
-
     if (isPlaying) {
       if (isAmbientEnabled) {
         const amb = ambientInstances.current[selectedAmbient];
@@ -405,42 +271,19 @@ export function useAudioSettings() {
     }
   }, [isInitialized, isAmbientEnabled, selectedAmbient, isSoundtrackEnabled, selectedSoundtrack]);
 
-  // If settings change while we expect it to be playing, we should update what's playing,
-  // but it's simpler to just let the timer re-trigger controlBackgroundAudio(true) if it's active.
-
-
-  return { 
-    isAudioEnabled, 
-    setAudioEnabled: setAudioEnabledCallback,
-    sounds: finishSounds,
-    selectedSound,
-    setSelectedSound: setSelectedSoundCallback,
-    volume,
-    setVolume: setVolumeCallback,
-    
-    isAmbientEnabled,
-    setAmbientEnabled: setAmbientEnabledCallback,
-    ambientSounds,
-    selectedAmbient,
-    setSelectedAmbient: setSelectedAmbientCallback,
-    ambientVolume,
-    setAmbientVolume: setAmbientVolumeCallback,
-
-    isSoundtrackEnabled,
-    setSoundtrackEnabled: setSoundtrackEnabledCallback,
-    soundtracks,
-    selectedSoundtrack,
-    setSelectedSoundtrack: setSelectedSoundtrackCallback,
-    soundtrackVolume,
-    setSoundtrackVolume: setSoundtrackVolumeCallback,
-
-    playFinish, 
-    playTick,
-    testSound,
-    testAmbient,
-    testSoundtrack,
-    isPreviewingAmbient,
-    isPreviewingSoundtrack,
-    controlBackgroundAudio
+  return {
+    isAudioEnabled, setAudioEnabled,
+    sounds: finishSounds, selectedSound, setSelectedSound,
+    volume, setVolume,
+    isAmbientEnabled, setAmbientEnabled,
+    ambientSounds, selectedAmbient, setSelectedAmbient,
+    ambientVolume, setAmbientVolume,
+    isSoundtrackEnabled, setSoundtrackEnabled,
+    soundtracks, selectedSoundtrack, setSelectedSoundtrack,
+    soundtrackVolume, setSoundtrackVolume,
+    playFinish, playTick, testSound,
+    testAmbient, testSoundtrack,
+    isPreviewingAmbient, isPreviewingSoundtrack,
+    controlBackgroundAudio,
   };
 }

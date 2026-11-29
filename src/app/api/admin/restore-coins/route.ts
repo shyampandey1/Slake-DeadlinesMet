@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
 import { admin, ensureFirebaseAdmin } from '@/lib/firebase-admin';
+import { coinFieldsUpdate, computeTenureCoinsBaseline, getUserCoins } from '@/lib/userMetrics';
 
 export async function GET(req: Request) {
   return handleRestoration(req);
@@ -90,14 +91,8 @@ async function handleRestoration(req: Request) {
       }
 
       const streakVal = Number(data.streak?.highestStreak || data.streak?.currentStreak || 0);
-      const tenureCoins = 1000 + (totalTasks * 250) + (waterGlasses * 500) + (streakVal * 1000) + (appAge * 200);
-
-      const currentStored = Math.max(
-        Number(data.slakeCoins) || 0,
-        Number(data.slakeCredits) || 0,
-        Number(data.coins) || 0,
-        Number(data.slakeBalance) || 0
-      );
+      const tenureCoins = computeTenureCoinsBaseline(totalTasks, waterGlasses, streakVal, appAge);
+      const currentStored = getUserCoins(data);
 
       // Shyam guaranteed benchmark ~50,000+; Surinder guaranteed benchmark ~45,000+
       let targetBenchmark = 0;
@@ -108,10 +103,7 @@ async function handleRestoration(req: Request) {
 
       if (legitimateCoins > currentStored || isTargetAccount) {
         await doc.ref.update({
-          slakeCoins: legitimateCoins,
-          slakeCredits: legitimateCoins,
-          slakeBalance: legitimateCoins,
-          coins: legitimateCoins,
+          ...coinFieldsUpdate(legitimateCoins),
           appAge: Math.max(Number(data.appAge) || 0, appAge),
           totalTasks: Math.max(Number(data.totalTasks) || 0, totalTasks),
           totalWaterGlasses: Math.max(Number(data.totalWaterGlasses) || 0, waterGlasses),

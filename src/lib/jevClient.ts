@@ -166,6 +166,83 @@ export async function callTypeSafeSystemOne(
   }
 }
 
+export type MoversRating = 'Optimal' | 'Strong' | 'Developing' | 'Foundational';
+
+export function getMoversRating(adherenceScore: number): MoversRating {
+  if (adherenceScore >= 80) return 'Optimal';
+  if (adherenceScore >= 60) return 'Strong';
+  if (adherenceScore >= 40) return 'Developing';
+  return 'Foundational';
+}
+
+const INSIGHTS_CATEGORY_RULES: Array<{
+  category: 'Productivity' | 'Hydration' | 'Fitness' | 'Meditation' | 'Hygiene' | 'Creativity';
+  opt: number;
+  bal: number;
+  msgs: [string, string, string];
+}> = [
+  {
+    category: 'Productivity', opt: 5, bal: 2,
+    msgs: ['Deep work momentum is thriving with high task volume and strong task follow-through.', 'Moderate focus block frequency maintained. Keep single-tasking during peak hours.', 'Deep work blocks underrepresented. Schedule 1-2 uninterrupted priority sessions.'],
+  },
+  {
+    category: 'Hydration', opt: 7, bal: 3,
+    msgs: ['Superb cellular hydration rhythm sustaining steady cognitive energy.', 'Consistent water intervals logged. Aim for an additional glass during afternoon lull.', 'Hydration checkpoints missing. Set automatic hydration breaks between focus sessions.'],
+  },
+  {
+    category: 'Fitness', opt: 3, bal: 1,
+    msgs: ['Physical movement and endurance routines are active and well-balanced.', 'Physical activity present. Interleave light stretching before deep work blocks.', 'Physical fitness absent. Integrate a 10-minute morning primer walk or mobility circuit.'],
+  },
+  {
+    category: 'Meditation', opt: 3, bal: 1,
+    msgs: ['Mindfulness and box breathing anchors are actively preventing cognitive fatigue.', 'Mindfulness blocks present. Use 3-minute breathwork pauses during task switches.', 'Mental reset habits unscheduled. Add 5 minutes of box breathing to prime deep work.'],
+  },
+  {
+    category: 'Hygiene', opt: 3, bal: 1,
+    msgs: ['Personal recovery, dining rhythm, and domestic setup habits are on track.', 'Baseline domestic hygiene habits observed. Ensure dedicated table/bed prep.', 'Domestic discipline checkpoints unscheduled. Log routine wind-down recovery habits.'],
+  },
+  {
+    category: 'Creativity', opt: 2, bal: 1,
+    msgs: ['Creative synthesis and scribing active, balancing analytical problem solving.', 'Creative inspiration blocks present. Dedicate 15 minutes to free writing.', 'Creative reflection missing. Schedule a 10-minute evening scribing session.'],
+  },
+];
+
+export function buildCategoryBreakdownAnalysis(dist: Record<string, number>) {
+  return INSIGHTS_CATEGORY_RULES.map(({ category, opt, bal, msgs }) => {
+    const n = dist[category] || 0;
+    const idx = n >= opt ? 0 : n >= bal ? 1 : 2;
+    const status: 'optimal' | 'balanced' | 'needs_attention' = idx === 0 ? 'optimal' : idx === 1 ? 'balanced' : 'needs_attention';
+    return { category, status, insight: msgs[idx] };
+  });
+}
+
+export function buildMoversAlignment(
+  adherenceScore: number,
+  dist: Record<string, number>,
+  overallRating?: MoversRating,
+  feedbackOverride?: string
+) {
+  const rating = overallRating || getMoversRating(adherenceScore);
+  const pillars = [dist.Meditation > 0, dist.Hydration > 0, dist.Productivity > 0, dist.Fitness > 0, dist.Creativity > 0];
+  const activeCount = pillars.filter(Boolean).length;
+  return {
+    overallRating: rating,
+    adherenceScore,
+    feedback:
+      feedbackOverride ||
+      (rating === 'Optimal'
+        ? 'Superb balance across all key areas of your daily routine and focus habits.'
+        : `Active in ${activeCount} of 5 daily wellness pillars. Consider balancing your schedule with more hydration, breathwork, and light movement.`),
+    pillarBreakdown: {
+      meditation: dist.Meditation > 0 ? 'Active' : 'Unscheduled',
+      oxygenationHydration: dist.Hydration > 0 ? 'Active' : 'Unscheduled',
+      visualizationPlanning: dist.Productivity > 0 ? 'Active' : 'Unscheduled',
+      exerciseFitness: dist.Fitness > 0 ? 'Active' : 'Unscheduled',
+      readingScribing: dist.Creativity > 0 ? 'Active' : 'Unscheduled',
+    },
+  };
+}
+
 /**
  * Evaluates behavioral analytics, habit momentum, and MOVERS protocol adherence using JEV System One.
  */
@@ -294,7 +371,7 @@ export async function evaluateProductivityInsightsWithJev(payload: {
       : 50;
   const adherenceScore = Math.max(0, Math.min(100, rawAdherenceScore));
 
-  const overallRating = answers.moversRating?.choice || (adherenceScore >= 80 ? 'Optimal' : adherenceScore >= 60 ? 'Strong' : adherenceScore >= 40 ? 'Developing' : 'Foundational');
+  const overallRating = (answers.moversRating?.choice as MoversRating) || getMoversRating(adherenceScore);
 
   // Build strengths list
   const strengths: string[] = [];
@@ -340,85 +417,18 @@ export async function evaluateProductivityInsightsWithJev(payload: {
     suggestions.push('Use 5-minute Pomodoro resets with deep breathwork to maintain stamina.');
   }
 
-  const activePillarsCount = [
-    payload.categoryDistribution.Meditation > 0,
-    payload.categoryDistribution.Hydration > 0,
-    payload.categoryDistribution.Productivity > 0,
-    payload.categoryDistribution.Fitness > 0,
-    payload.categoryDistribution.Creativity > 0,
-  ].filter(Boolean).length;
-
   const summary =
     payload.completedTasksCount > 0
       ? `You completed ${payload.completedTasksCount} focus sessions across ${payload.periodDays} days with an active ${payload.streakCount}-day streak! Your routine balance is rated as ${overallRating} with a focus score of ${focusScore}/100.`
       : `Ready to start tracking. Complete your first focus session to unlock your personalized productivity insights and daily habit breakdown.`;
 
-  // Category breakdown analysis for all 6 disciplines
-  const categoryBreakdownAnalysis = [
-    {
-      category: 'Productivity' as const,
-      status: payload.categoryDistribution.Productivity >= 5 ? ('optimal' as const) : payload.categoryDistribution.Productivity >= 2 ? ('balanced' as const) : ('needs_attention' as const),
-      insight: payload.categoryDistribution.Productivity >= 5
-        ? 'Deep work momentum is thriving with high task volume and strong task follow-through.'
-        : payload.categoryDistribution.Productivity >= 2
-        ? 'Moderate focus block frequency maintained. Keep single-tasking during peak hours.'
-        : 'Deep work blocks underrepresented. Schedule 1-2 uninterrupted priority sessions.',
-    },
-    {
-      category: 'Hydration' as const,
-      status: payload.categoryDistribution.Hydration >= 7 ? ('optimal' as const) : payload.categoryDistribution.Hydration >= 3 ? ('balanced' as const) : ('needs_attention' as const),
-      insight: payload.categoryDistribution.Hydration >= 7
-        ? 'Superb cellular hydration rhythm sustaining steady cognitive energy.'
-        : payload.categoryDistribution.Hydration >= 3
-        ? 'Consistent water intervals logged. Aim for an additional glass during afternoon lull.'
-        : 'Hydration checkpoints missing. Set automatic hydration breaks between focus sessions.',
-    },
-    {
-      category: 'Fitness' as const,
-      status: payload.categoryDistribution.Fitness >= 3 ? ('optimal' as const) : payload.categoryDistribution.Fitness >= 1 ? ('balanced' as const) : ('needs_attention' as const),
-      insight: payload.categoryDistribution.Fitness >= 3
-        ? 'Physical movement and endurance routines are active and well-balanced.'
-        : payload.categoryDistribution.Fitness >= 1
-        ? 'Physical activity present. Interleave light stretching before deep work blocks.'
-        : 'Physical fitness absent. Integrate a 10-minute morning primer walk or mobility circuit.',
-    },
-    {
-      category: 'Meditation' as const,
-      status: payload.categoryDistribution.Meditation >= 3 ? ('optimal' as const) : payload.categoryDistribution.Meditation >= 1 ? ('balanced' as const) : ('needs_attention' as const),
-      insight: payload.categoryDistribution.Meditation >= 3
-        ? 'Mindfulness and box breathing anchors are actively preventing cognitive fatigue.'
-        : payload.categoryDistribution.Meditation >= 1
-        ? 'Mindfulness blocks present. Use 3-minute breathwork pauses during task switches.'
-        : 'Mental reset habits unscheduled. Add 5 minutes of box breathing to prime deep work.',
-    },
-    {
-      category: 'Hygiene' as const,
-      status: payload.categoryDistribution.Hygiene >= 3 ? ('optimal' as const) : payload.categoryDistribution.Hygiene >= 1 ? ('balanced' as const) : ('needs_attention' as const),
-      insight: payload.categoryDistribution.Hygiene >= 3
-        ? 'Personal recovery, dining rhythm, and domestic setup habits are on track.'
-        : payload.categoryDistribution.Hygiene >= 1
-        ? 'Baseline domestic hygiene habits observed. Ensure dedicated table/bed prep.'
-        : 'Domestic discipline checkpoints unscheduled. Log routine wind-down recovery habits.',
-    },
-    {
-      category: 'Creativity' as const,
-      status: payload.categoryDistribution.Creativity >= 2 ? ('optimal' as const) : payload.categoryDistribution.Creativity >= 1 ? ('balanced' as const) : ('needs_attention' as const),
-      insight: payload.categoryDistribution.Creativity >= 2
-        ? 'Creative synthesis and scribing active, balancing analytical problem solving.'
-        : payload.categoryDistribution.Creativity >= 1
-        ? 'Creative inspiration blocks present. Dedicate 15 minutes to free writing.'
-        : 'Creative reflection missing. Schedule a 10-minute evening scribing session.',
-    },
-  ];
+  const categoryBreakdownAnalysis = buildCategoryBreakdownAnalysis(payload.categoryDistribution);
 
-  // Exactly 3 concrete tactical recommendations
-  const allRecs = [...suggestions];
-  if (allRecs.length < 3) {
-    allRecs.push('Sequence demanding cognitive work to align directly with your peak window.');
-  }
-  if (allRecs.length < 3) {
-    allRecs.push('Maintain balanced pacing by interleaving breathwork pauses with execution.');
-  }
+  const allRecs = [
+    ...suggestions,
+    'Sequence demanding cognitive work to align directly with your peak window.',
+    'Maintain balanced pacing by interleaving breathwork pauses with execution.',
+  ];
   const tacticalRecommendations: [string, string, string] = [
     allRecs[0] || 'Focus on single-tasking without multitasking during core hours.',
     allRecs[1] || 'Maintain an unbroken daily hydration and movement cadence.',
@@ -426,22 +436,7 @@ export async function evaluateProductivityInsightsWithJev(payload: {
   ];
 
   const headline = `${overallRating} Velocity (${focusScore}/100) • ${adherenceScore}% MOVERS Balance`;
-
-  const alignmentWithMovers = {
-    overallRating: overallRating as 'Optimal' | 'Strong' | 'Developing' | 'Foundational',
-    adherenceScore,
-    feedback:
-      overallRating === 'Optimal'
-        ? 'Superb balance across all key areas of your daily routine and focus habits.'
-        : `Active in ${activePillarsCount} of 5 daily wellness pillars. Consider balancing your schedule with more hydration, breathwork, and light movement.`,
-    pillarBreakdown: {
-      meditation: payload.categoryDistribution.Meditation > 0 ? 'Active' : 'Unscheduled',
-      oxygenationHydration: payload.categoryDistribution.Hydration > 0 ? 'Active' : 'Unscheduled',
-      visualizationPlanning: payload.categoryDistribution.Productivity > 0 ? 'Active' : 'Unscheduled',
-      exerciseFitness: payload.categoryDistribution.Fitness > 0 ? 'Active' : 'Unscheduled',
-      readingScribing: payload.categoryDistribution.Creativity > 0 ? 'Active' : 'Unscheduled',
-    },
-  };
+  const alignmentWithMovers = buildMoversAlignment(adherenceScore, payload.categoryDistribution, overallRating);
 
   return {
     headline,
@@ -457,149 +452,4 @@ export async function evaluateProductivityInsightsWithJev(payload: {
     moversEvaluation: alignmentWithMovers,
     usage: response.usage,
   };
-}
-
-/**
- * Evaluates routine balance and harmony using JEV TypeSafe Decision Engine.
- */
-export async function evaluateRoutineBalanceWithJev(tasks: Array<{ name: string; duration: number; category?: string }>) {
-  const state = {
-    totalTasks: tasks.length,
-    totalDurationMinutes: tasks.reduce((acc, t) => acc + (t.duration || 0), 0),
-    tasks: tasks.map(t => ({ name: t.name, duration: t.duration, category: t.category })),
-  };
-
-  const questions: Record<string, TypeSafeQuestion> = {
-    balanceScore: {
-      type: 'score',
-      instructions: 'Score the overall routine balance between deep focus, breaks, and sustainability on a scale from 0 to 10.',
-      criteria: ['0-10%', '11-20%', '21-30%', '31-40%', '41-50%', '51-60%', '61-70%', '71-80%', '81-90%', '91-100%'],
-    },
-    primaryGap: {
-      type: 'choice',
-      instructions: 'Identify the primary area for routine balance optimization.',
-      criteria: {
-        'Hydration Pauses': 'Routine lacks regular hydration and oxygenation pauses.',
-        'Movement Breaks': 'Routine lacks physical movement or stretching transitions.',
-        'Deep Work Blocks': 'Routine is fragmented with too many small tasks.',
-        'Evening Wind-down': 'Routine lacks transition into rest and recovery.',
-        'Balanced': 'Routine demonstrates healthy pacing and variety.',
-      },
-    },
-    isSustainable: {
-      type: 'noul',
-      instructions: 'Is this routine sustainable for daily execution without burnout?',
-    },
-  };
-
-  const response = await callTypeSafeSystemOne({ state, questions });
-  return {
-    answers: response.answers,
-    usage: response.usage,
-  };
-}
-
-/**
- * Evaluates Reformers League readiness and honor tier using JEV TypeSafe Decision Engine.
- */
-export async function evaluateReformerReadinessWithJev(data: {
-  reformerName?: string;
-  streak: number;
-  appAge: number;
-  totalTasks: number;
-  totalWaterGlasses: number;
-  coins: number;
-}) {
-  const state = {
-    reformerName: data.reformerName || 'Reformer',
-    currentStreak: data.streak,
-    appAgeDays: data.appAge,
-    totalTasksCompleted: data.totalTasks,
-    totalHydrationGlasses: data.totalWaterGlasses,
-    coins: data.coins,
-  };
-
-  const questions: Record<string, TypeSafeQuestion> = {
-    readinessTier: {
-      type: 'choice',
-      instructions: 'Evaluate Reformers League rank and honor tier based on streak, longevity, and consistency.',
-      criteria: {
-        'Apex Reformer': 'Elite accountability (>10 day streak, >20 days app age, high coin reserve)',
-        'Vanguard Reformer': 'Strong and steady performer (5-10 day streak, regular logging)',
-        'Ascending Reformer': 'Consistent active member (2-4 day streak)',
-        'Cadet Reformer': 'New member initiating habit momentum',
-      },
-    },
-    synergyScore: {
-      type: 'score',
-      instructions: 'Score accountability and co-reformer synergy compatibility from 0 to 10.',
-      criteria: ['0-10%', '11-20%', '21-30%', '31-40%', '41-50%', '51-60%', '61-70%', '71-80%', '81-90%', '91-100%'],
-    },
-    streakResilience: {
-      type: 'noul',
-      instructions: 'Is this reformer highly likely to maintain their streak through the upcoming week?',
-    },
-  };
-
-  const response = await callTypeSafeSystemOne({ state, questions });
-  return {
-    answers: response.answers,
-    usage: response.usage,
-  };
-}
-
-/**
- * Strongly typed inference wrapper for backward-compatibility.
- */
-export async function runJevInference<T>(
-  prompt: string,
-  schema: z.ZodSchema<T>
-): Promise<T> {
-  const controller = new AbortController();
-  const timeoutId = setTimeout(() => controller.abort(), TIMEOUT_MS);
-
-  try {
-    const questions: Record<string, TypeSafeQuestion> = {
-      decision: {
-        type: 'choice',
-        instructions: prompt.slice(0, 300),
-        criteria: {
-          Optimal: 'Optimal high performance',
-          Strong: 'Strong performance',
-          Developing: 'Developing momentum',
-          Foundational: 'Foundational baseline',
-        },
-      },
-      confidenceScore: {
-        type: 'score',
-        instructions: 'Score the overall decision quality from 0 to 10.',
-        criteria: ['0-10', '11-20', '21-30', '31-40', '41-50', '51-60', '61-70', '71-80', '81-90', '91-100'],
-      },
-    };
-
-    const result = await callTypeSafeSystemOne({
-      state: prompt,
-      questions,
-    });
-
-    // Enforce runtime Zod schema parsing with fallback attempts
-    const directParse = schema.safeParse(result);
-    if (directParse.success) {
-      return directParse.data;
-    }
-
-    const answersParse = schema.safeParse(result.answers);
-    if (answersParse.success) {
-      return answersParse.data;
-    }
-
-    return schema.parse(result);
-  } catch (error: any) {
-    if (error?.name === 'AbortError') {
-      throw new Error(`JEV TypeSafe inference timed out after ${TIMEOUT_MS / 1000} seconds`);
-    }
-    throw error;
-  } finally {
-    clearTimeout(timeoutId);
-  }
 }

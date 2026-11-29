@@ -1,6 +1,12 @@
 import { NextResponse } from 'next/server';
 import { z } from 'zod';
-import { callTypeSafeSystemOne, TypeSafeQuestion } from '@/lib/jevClient';
+import {
+  buildCategoryBreakdownAnalysis,
+  buildMoversAlignment,
+  callTypeSafeSystemOne,
+  getMoversRating,
+  TypeSafeQuestion,
+} from '@/lib/jevClient';
 
 export interface InsightsPayload {
   userId: string;
@@ -175,30 +181,22 @@ function generateDeterministicInsights(payload: InsightsPayload): InsightsOutput
   const sortedCategories = Object.entries(categoryDistribution).sort(([, a], [, b]) => b - a);
   const topCategory = sortedCategories[0]?.[1] > 0 ? sortedCategories[0][0] : 'Productivity';
 
-  const moversPillars = [
+  const moversCount = [
     categoryDistribution.Meditation > 0,
     categoryDistribution.Hydration > 0,
     categoryDistribution.Productivity > 0,
     categoryDistribution.Fitness > 0,
     categoryDistribution.Creativity > 0,
-  ];
-  const moversCount = moversPillars.filter(Boolean).length;
+  ].filter(Boolean).length;
   const adherenceScore = Math.round((moversCount / 5) * 100);
-
-  let overallRating: 'Optimal' | 'Strong' | 'Developing' | 'Foundational' = 'Developing';
-  if (adherenceScore >= 80) overallRating = 'Optimal';
-  else if (adherenceScore >= 60) overallRating = 'Strong';
-  else if (adherenceScore >= 40) overallRating = 'Developing';
-  else overallRating = 'Foundational';
+  const overallRating = getMoversRating(adherenceScore);
 
   const strengths: string[] = [];
   if (mostProductiveHour !== 'None') {
     strengths.push(`Peak cognitive velocity recorded at ${mostProductiveHour}.`);
   }
   strengths.push(
-    `High discipline in ${topCategory} (${categoryDistribution[topCategory as keyof typeof categoryDistribution]} tasks logged).`
-  );
-  strengths.push(
+    `High discipline in ${topCategory} (${categoryDistribution[topCategory as keyof typeof categoryDistribution]} tasks logged).`,
     streakCount >= 3
       ? `Consistent habit momentum with a ${streakCount}-day active streak.`
       : `Completed ${completedTasksCount} focus sessions across ${periodDays} days.`
@@ -216,53 +214,8 @@ function generateDeterministicInsights(payload: InsightsPayload): InsightsOutput
       : `Sequence demanding problem-solving to align directly with your peak window (${mostProductiveHour}).`,
   ];
 
-  const categoryBreakdownAnalysis: InsightsOutput['categoryBreakdownAnalysis'] = [
-    {
-      category: 'Productivity',
-      status: categoryDistribution.Productivity >= 5 ? 'optimal' : categoryDistribution.Productivity >= 2 ? 'balanced' : 'needs_attention',
-      insight: categoryDistribution.Productivity >= 5 ? 'High cognitive velocity and strong focus session execution.' : 'Deep work volume could be enhanced with an extra focus block.',
-    },
-    {
-      category: 'Hydration',
-      status: categoryDistribution.Hydration >= 7 ? 'optimal' : categoryDistribution.Hydration >= 3 ? 'balanced' : 'needs_attention',
-      insight: categoryDistribution.Hydration >= 7 ? 'Optimal hydration intervals logged throughout the day.' : 'Hydration reminders needed between demanding sessions.',
-    },
-    {
-      category: 'Fitness',
-      status: categoryDistribution.Fitness >= 3 ? 'optimal' : categoryDistribution.Fitness >= 1 ? 'balanced' : 'needs_attention',
-      insight: categoryDistribution.Fitness >= 3 ? 'Physical stamina and exercise routines are active.' : 'Incorporate light movement or recovery stretching.',
-    },
-    {
-      category: 'Meditation',
-      status: categoryDistribution.Meditation >= 3 ? 'optimal' : categoryDistribution.Meditation >= 1 ? 'balanced' : 'needs_attention',
-      insight: categoryDistribution.Meditation >= 3 ? 'Mental decompression and box breathing anchors maintained.' : 'Add a 3-minute breathwork reset before peak focus.',
-    },
-    {
-      category: 'Hygiene',
-      status: categoryDistribution.Hygiene >= 3 ? 'optimal' : categoryDistribution.Hygiene >= 1 ? 'balanced' : 'needs_attention',
-      insight: categoryDistribution.Hygiene >= 3 ? 'Healthy personal recovery and domestic setup rhythm.' : 'Maintain regular table and sleep environment preparation.',
-    },
-    {
-      category: 'Creativity',
-      status: categoryDistribution.Creativity >= 2 ? 'optimal' : categoryDistribution.Creativity >= 1 ? 'balanced' : 'needs_attention',
-      insight: categoryDistribution.Creativity >= 2 ? 'Creative synthesis active alongside analytical tasks.' : 'Dedicate 15 minutes to reflective scribing.',
-    },
-  ];
-
-  const alignmentWithMovers = {
-    overallRating,
-    adherenceScore,
-    feedback: adherenceScore >= 80
-      ? 'Superb integration across all key MOVERS protocol pillars.'
-      : `Active in ${moversCount} of 5 MOVERS protocol pillars. Focus on expanding hydration, breathing, and movement routines.`,
-    pillarBreakdown: {
-      meditation: categoryDistribution.Meditation > 0 ? 'Active' : 'Unscheduled',
-      oxygenationHydration: categoryDistribution.Hydration > 0 ? 'Active' : 'Unscheduled',
-      visualizationPlanning: categoryDistribution.Productivity > 0 ? 'Active' : 'Unscheduled',
-      exerciseFitness: categoryDistribution.Fitness > 0 ? 'Active' : 'Unscheduled',
-      readingScribing: categoryDistribution.Creativity > 0 ? 'Active' : 'Unscheduled',
-    },
-  };
+  const categoryBreakdownAnalysis = buildCategoryBreakdownAnalysis(categoryDistribution);
+  const alignmentWithMovers = buildMoversAlignment(adherenceScore, categoryDistribution, overallRating);
 
   const headline = `${overallRating} Discipline (${productivityScore}/100) • ${adherenceScore}% MOVERS Balance`;
   const summary = `Maintained steady execution over the last ${periodDays} days with ${completedTasksCount} tasks completed and a ${streakCount}-day streak.`;
@@ -287,34 +240,22 @@ export async function POST(req: Request) {
     const payload = normalizePayload(rawBody);
 
     if (payload.completedTasksCount === 0 && Object.values(payload.categoryDistribution).every((v) => v === 0)) {
+      const emptyAlignment = buildMoversAlignment(
+        0,
+        payload.categoryDistribution,
+        'Foundational',
+        'Initialize your morning and evening MOVERS routines to build daily adherence.'
+      );
       return NextResponse.json({
         headline: 'Foundational Tracking • Ready to Ignite',
         productivityScore: 0,
-        categoryBreakdownAnalysis: [
-          { category: 'Productivity', status: 'needs_attention', insight: 'Schedule your first deep work session.' },
-          { category: 'Hydration', status: 'needs_attention', insight: 'Log 8 glasses of water daily.' },
-          { category: 'Fitness', status: 'needs_attention', insight: 'Add a 15-minute movement routine.' },
-          { category: 'Meditation', status: 'needs_attention', insight: 'Add a 5-minute breathing reset.' },
-          { category: 'Hygiene', status: 'needs_attention', insight: 'Complete bed making and desk setup.' },
-          { category: 'Creativity', status: 'needs_attention', insight: 'Incorporate reflective scribing.' },
-        ],
+        categoryBreakdownAnalysis: buildCategoryBreakdownAnalysis(payload.categoryDistribution),
         tacticalRecommendations: [
           'Pick one high-priority anchor task to start today.',
           'Start a 25-minute Pomodoro session with hydration.',
           'Complete 4-minute box breathing to center mental focus.',
         ],
-        alignmentWithMovers: {
-          overallRating: 'Foundational',
-          adherenceScore: 0,
-          feedback: 'Initialize your morning and evening MOVERS routines to build daily adherence.',
-          pillarBreakdown: {
-            meditation: 'Unscheduled',
-            oxygenationHydration: 'Unscheduled',
-            visualizationPlanning: 'Unscheduled',
-            exerciseFitness: 'Unscheduled',
-            readingScribing: 'Unscheduled',
-          },
-        },
+        alignmentWithMovers: emptyAlignment,
         summary: "You haven't logged any tasks yet! Complete your first focus session to receive personalized insights.",
         strengths: ['Clean slate for the week ahead.'],
         suggestions: [
@@ -323,50 +264,23 @@ export async function POST(req: Request) {
           'Complete 4-minute box breathing.',
         ],
         focusScore: 0,
-        moversEvaluation: {
-          overallRating: 'Foundational',
-          adherenceScore: 0,
-          feedback: 'Initialize your morning and evening MOVERS routines to build daily adherence.',
-        },
+        moversEvaluation: emptyAlignment,
       });
     }
 
     try {
-      // 1. Inject full 7-day completion payload into JEV SystemOne using dynamic score & noul primitives
-      const state = {
-        userId: payload.userId,
-        periodDays: payload.periodDays,
-        completedTasksCount: payload.completedTasksCount,
-        categoryDistribution: payload.categoryDistribution,
-        streakCount: payload.streakCount,
-        mostProductiveHour: payload.mostProductiveHour,
-        totalCoinsEarned: payload.totalCoinsEarned,
-        dropOffTimestamps: payload.dropOffTimestamps,
-        streakDelta: payload.streakDelta,
-      };
-
+      const state = { ...payload };
       const questions: Record<string, TypeSafeQuestion> = {
         productivityScore: {
           type: 'score',
           instructions:
             'Score the user’s weekly productivity velocity from 0 to 10 based on task completions, streak compounding, and circadian rhythm alignment.',
-          criteria: [
-            '0-2 (Dormant)',
-            '3-5 (Steady)',
-            '6-8 (High Flow Velocity)',
-            '9-10 (Elite Performance)',
-          ],
+          criteria: ['0-2 (Dormant)', '3-5 (Steady)', '6-8 (High Flow Velocity)', '9-10 (Elite Performance)'],
         },
         moversAdherenceScore: {
           type: 'score',
-          instructions:
-            'Score MOVERS protocol balance across all 5 core pillars from 0 to 10.',
-          criteria: [
-            '0-3 (Narrow Focus)',
-            '4-6 (Moderate Balance)',
-            '7-8 (Strong Synergy)',
-            '9-10 (Comprehensive Mastery)',
-          ],
+          instructions: 'Score MOVERS protocol balance across all 5 core pillars from 0 to 10.',
+          criteria: ['0-3 (Narrow Focus)', '4-6 (Moderate Balance)', '7-8 (Strong Synergy)', '9-10 (Comprehensive Mastery)'],
         },
         isHydrationOptimal: {
           type: 'noul',
@@ -395,40 +309,29 @@ export async function POST(req: Request) {
           ? Math.round(answers.moversAdherenceScore.score * 10)
           : null;
 
-      // Deterministic baseline for fallback field enrichment
       const baseline = generateDeterministicInsights(payload);
-
       const productivityScore = rawProdScore !== null ? Math.max(10, Math.min(100, rawProdScore)) : baseline.productivityScore;
       const adherenceScore = rawAdherenceScore !== null ? Math.max(0, Math.min(100, rawAdherenceScore)) : baseline.alignmentWithMovers.adherenceScore;
-
-      let overallRating: 'Optimal' | 'Strong' | 'Developing' | 'Foundational' = 'Developing';
-      if (adherenceScore >= 80) overallRating = 'Optimal';
-      else if (adherenceScore >= 60) overallRating = 'Strong';
-      else if (adherenceScore >= 40) overallRating = 'Developing';
-      else overallRating = 'Foundational';
-
+      const overallRating = getMoversRating(adherenceScore);
       const headline = `${overallRating} Discipline (${productivityScore}/100) • ${adherenceScore}% MOVERS Balance`;
+      const alignmentWithMovers = {
+        overallRating,
+        adherenceScore,
+        feedback: baseline.alignmentWithMovers.feedback,
+        pillarBreakdown: baseline.alignmentWithMovers.pillarBreakdown,
+      };
 
       const result: InsightsOutput = {
         headline,
         productivityScore,
         categoryBreakdownAnalysis: baseline.categoryBreakdownAnalysis,
         tacticalRecommendations: baseline.tacticalRecommendations,
-        alignmentWithMovers: {
-          overallRating,
-          adherenceScore,
-          feedback: baseline.alignmentWithMovers.feedback,
-          pillarBreakdown: baseline.alignmentWithMovers.pillarBreakdown,
-        },
+        alignmentWithMovers,
         summary: `JEV SystemOne evaluated ${payload.completedTasksCount} focus sessions across ${payload.periodDays} days with ${adherenceScore}% MOVERS adherence. Velocity score: ${productivityScore}/100.`,
         strengths: baseline.strengths,
         suggestions: baseline.tacticalRecommendations,
         focusScore: productivityScore,
-        moversEvaluation: {
-          overallRating,
-          adherenceScore,
-          feedback: baseline.alignmentWithMovers.feedback,
-        },
+        moversEvaluation: alignmentWithMovers,
       };
 
       return NextResponse.json(InsightsOutputSchema.parse(result));

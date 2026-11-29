@@ -280,34 +280,20 @@ export default function HamburgerMenu({ white = false }: { white?: boolean }) {
           </div>
           <ScrollArea className="flex-1 pr-4">
             <div className="space-y-4">
-                <Button variant="ghost" onClick={() => navigateTo('/history')} className="w-full justify-start gap-2">
-                    <BookText className="h-5 w-5" />
-                    <span>Task Log Book</span>
-                    {navigatingTo === '/history' && <Loader2 className="h-4 w-4 ml-auto animate-spin text-primary" />}
+              {[
+                { label: "Task Log Book", icon: BookText, action: () => navigateTo('/history'), path: '/history' },
+                { label: "Customize Routine", icon: ClipboardList, action: () => navigateTo('/routine'), path: '/routine' },
+                { label: "Event Calendar", icon: Calendar, action: () => navigateTo('/calendar'), path: '/calendar' },
+                { label: "Settings", icon: Settings, action: () => navigateTo('/settings'), path: '/settings' },
+                { label: "What's New", icon: Sparkles, action: openChangelog, path: '' },
+                { label: "About", icon: Info, action: () => navigateTo('/about'), path: '/about' },
+              ].map(({ label, icon: Icon, action, path }) => (
+                <Button key={label} variant="ghost" onClick={action} className="w-full justify-start gap-2">
+                  <Icon className="h-5 w-5" />
+                  <span>{label}</span>
+                  {path && navigatingTo === path && <Loader2 className="h-4 w-4 ml-auto animate-spin text-primary" />}
                 </Button>
-                <Button variant="ghost" onClick={() => navigateTo('/routine')} className="w-full justify-start gap-2">
-                    <ClipboardList className="h-5 w-5" />
-                    <span>Customize Routine</span>
-                    {navigatingTo === '/routine' && <Loader2 className="h-4 w-4 ml-auto animate-spin text-primary" />}
-                </Button>
-                <Button variant="ghost" onClick={() => navigateTo('/calendar')} className="w-full justify-start gap-2">
-                    <Calendar className="h-5 w-5" />
-                    <span>Event Calendar</span>
-                    {navigatingTo === '/calendar' && <Loader2 className="h-4 w-4 ml-auto animate-spin text-primary" />}
-                </Button>
-                <Button variant="ghost" onClick={() => navigateTo('/settings')} className="w-full justify-start gap-2">
-                    <Settings className="h-5 w-5" />
-                    <span>Settings</span>
-                    {navigatingTo === '/settings' && <Loader2 className="h-4 w-4 ml-auto animate-spin text-primary" />}
-                </Button>
-                <Button variant="ghost" onClick={openChangelog} className="w-full justify-start gap-2">
-                  <Sparkles className="h-5 w-5" />
-                  <span>What's New</span>
-                </Button>
-                <Button variant="ghost" onClick={() => navigateTo('/about')} className="w-full justify-start gap-2">
-                    <Info className="h-5 w-5" />
-                    <span>About</span>
-                </Button>
+              ))}
             </div>
           </ScrollArea>
           <SheetFooter className="mt-auto pt-4">

@@ -1,3 +1,10 @@
+import {
+  wasmComputeWordAlignment,
+  wasmComputeWordSimilarity,
+  wasmDiceCoefficient,
+  wasmLevenshteinDistance,
+} from './wasmCore';
+
 export const SHARED_TASK_STOP_WORDS = new Set([
   'start', 'begin', 'do', 'run', 'launch', 'timer', 'session', 'task',
   'take', 'make', 'get', 'have', 'give',
@@ -7,6 +14,9 @@ export const SHARED_TASK_STOP_WORDS = new Set([
 ]);
 
 export function levenshteinDistance(a: string, b: string): number {
+  const wasmDist = wasmLevenshteinDistance(a, b);
+  if (wasmDist !== null) return wasmDist;
+
   const m = a.length;
   const n = b.length;
   if (m === 0) return n;
@@ -31,6 +41,9 @@ export function levenshteinDistance(a: string, b: string): number {
 }
 
 export function diceCoefficient(str1: string, str2: string): number {
+  const wasmDice = wasmDiceCoefficient(str1, str2);
+  if (wasmDice !== null) return wasmDice;
+
   const clean1 = str1.toLowerCase().replace(/[^a-z0-9]/g, '');
   const clean2 = str2.toLowerCase().replace(/[^a-z0-9]/g, '');
   if (!clean1 || !clean2) return 0;
@@ -55,6 +68,9 @@ export function diceCoefficient(str1: string, str2: string): number {
 }
 
 export function computeWordSimilarity(t1: string, t2: string): number {
+  const wasmSim = wasmComputeWordSimilarity(t1, t2);
+  if (wasmSim !== null) return wasmSim;
+
   if (!t1 || !t2) return 0;
   if (t1 === t2) return 1.0;
   if (t1.startsWith(t2) || t2.startsWith(t1)) {
@@ -78,6 +94,11 @@ export function computeWordAlignment(
   targetRecall: number;
   matchedContentTokens: number;
 } {
+  if (stopWords === SHARED_TASK_STOP_WORDS) {
+    const wasmAlign = wasmComputeWordAlignment(queryTokens, targetTokens);
+    if (wasmAlign) return wasmAlign;
+  }
+
   const qFiltered = queryTokens.filter((t) => !stopWords.has(t) && t.length >= 2);
   const tFiltered = targetTokens.filter((t) => !stopWords.has(t) && t.length >= 2);
   const qSet = qFiltered.length > 0 ? qFiltered : queryTokens;

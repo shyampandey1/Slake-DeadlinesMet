@@ -1,6 +1,7 @@
 "use client";
 
 import { batchCosineSimilarity, computeClientEmbedding, cosineSimilarity } from './clientEmbedder';
+import { wasmTopKCosine } from './wasmCore';
 import type { Task } from '@/types';
 
 export interface VectorLogRecord {
@@ -186,6 +187,22 @@ export async function searchLogsByVector(
       const matrixFlat = new Float32Array(validRecords.length * dim);
       for (let i = 0; i < validRecords.length; i++) {
         matrixFlat.set(validRecords[i].vector, i * dim);
+      }
+      const wasmTop = wasmTopKCosine(queryVector, matrixFlat, dim, topK);
+      if (wasmTop) {
+        return wasmTop.map(({ index, score }) => {
+          const record = validRecords[index];
+          return {
+            id: record.id,
+            timestamp: record.timestamp,
+            category: record.category,
+            title: record.title,
+            notes: record.notes,
+            duration: record.duration,
+            coins: record.coins,
+            similarity: Number((score || 0).toFixed(3)),
+          };
+        });
       }
       const sims = batchCosineSimilarity(queryVector, matrixFlat, dim);
       for (let i = 0; i < validRecords.length; i++) {

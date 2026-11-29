@@ -154,45 +154,10 @@ export const syncFcmTokenDetailed = async (userId: string): Promise<FcmSyncResul
   return promise;
 };
 
-export const requestFirebaseNotificationPermission = async (userId: string) => {
-  try {
-    if (typeof window === "undefined" || !("Notification" in window)) {
-      return null;
-    }
-
-    const supported = await isSupported();
-    if (!supported) {
-      console.warn("Notifications not supported in this browser.");
-      return null;
-    }
-
-    const permission = await Notification.requestPermission();
-    if (permission === "granted") {
-      return await syncFcmToken(userId);
-    }
-    return null;
-  } catch (error) {
-    console.error("Error setting up FCM:", error);
-    return null;
-  }
-};
-
 export const syncFcmToken = async (userId: string): Promise<string | null> => {
   const result = await syncFcmTokenDetailed(userId);
   return result.token;
 };
-
-export const onMessageListener = () =>
-  new Promise((resolve) => {
-    isSupported().then((supported) => {
-      if (supported) {
-        const messaging = getMessaging(app);
-        onMessage(messaging, (payload) => {
-          resolve(payload);
-        });
-      }
-    });
-  });
 
 export const subscribeForegroundMessages = (callback: (payload: any) => void): (() => void) => {
   let unsubscribe: (() => void) | null = null;

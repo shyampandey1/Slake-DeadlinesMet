@@ -76,6 +76,51 @@ export const TimerProvider = ({ children }: { children: ReactNode }) => {
     const localWriteTimestampRef = useRef<number>(0);
     const hasConfirmedServerSessionRef = useRef<boolean>(false);
 
+    const buildActiveSessionPayload = useCallback((encryptedName: string, timer: ActiveTimer, now: number) => {
+        const durationMillis = timer.initialDuration * 60 * 1000;
+        const startedAtMillis = timer.isPaused
+            ? now - (durationMillis - (timer.timeLeftWhenPaused || 0) * 1000)
+            : timer.expectedEndTime - durationMillis;
+
+        return {
+            currentTaskId: encryptedName,
+            status: timer.isPaused ? 'paused' : 'running',
+            startedAt: new Date(startedAtMillis),
+            durationMillis,
+            expectedEndTime: timer.expectedEndTime,
+            notified: false,
+            pausedAtMillis: timer.isPaused ? now : null,
+            timeLeftWhenPaused: timer.isPaused ? (timer.timeLeftWhenPaused ?? 0) : null,
+            updatedByDeviceId: deviceIdRef.current,
+            updatedAtMillis: now,
+            category: timer.category || null,
+            color: timer.color || null,
+            coOpSessionId: timer.coOpSessionId || null,
+            taskId: timer.taskId || null,
+        };
+    }, []);
+
+    const syncTimerToFirestore = useCallback((timer: ActiveTimer) => {
+        if (!user) return;
+        if (typeof navigator !== 'undefined' && !navigator.onLine) return;
+        const now = Date.now();
+        localWriteTimestampRef.current = now;
+        encryptText(timer.taskName, user.uid).then(encryptedName => {
+            const payload = buildActiveSessionPayload(encryptedName, timer, now);
+            return setDoc(doc(db, 'active_sessions', user.uid), payload);
+        }).then(() => {
+            hasConfirmedServerSessionRef.current = true;
+            if (activeTimerRef.current?.offlineDirty) {
+                const cleaned: ActiveTimer = { ...activeTimerRef.current, offlineDirty: false };
+                activeTimerRef.current = cleaned;
+                setActiveTimer(cleaned);
+                try {
+                    localStorage.setItem(STORAGE_KEY, JSON.stringify(cleaned));
+                } catch {}
+            }
+        }).catch(console.error);
+    }, [user, buildActiveSessionPayload]);
+
     // Initial load from storage (as fallback/immediate load)
     useEffect(() => {
         const stored = localStorage.getItem(STORAGE_KEY);
@@ -112,6 +157,9 @@ export const TimerProvider = ({ children }: { children: ReactNode }) => {
 
             // Ignore incoming snapshots that echo our own recent write from this tab/device
             const rawData = docSnap.exists() ? docSnap.data() : null;
+            if (rawData && rawData.status !== 'finished' && !docSnap.metadata.fromCache) {
+                hasConfirmedServerSessionRef.current = true;
+            }
             if (rawData?.updatedByDeviceId && rawData.updatedByDeviceId === deviceIdRef.current) {
                 return;
             }
@@ -120,11 +168,24 @@ export const TimerProvider = ({ children }: { children: ReactNode }) => {
             }
 
             if (!docSnap.exists() || rawData?.status === 'finished') {
-                // Only treat this as a remote stop if a live server session was previously confirmed and local timer is not newer offline state
-                if (activeTimerRef.current && isInitialized) {
-                    if (activeTimerRef.current.offlineDirty) {
+                // Ignore empty cache snapshots while reconnecting/loading; wait for server confirmation.
+                if (docSnap.metadata.fromCache && !docSnap.exists()) {
+                    return;
+                }
+
+                const cur = activeTimerRef.current;
+                if (cur && isInitialized) {
+                    if (cur.offlineDirty) {
                         return;
                     }
+                    const isLocalStillValid = cur.isPaused || cur.expectedEndTime > Date.now();
+                    // If the doc simply doesn't exist on the server AND we never confirmed this session on the server
+                    // (e.g., app was locked/reloaded before setDoc completed), preserve the local timer and push it to Firestore.
+                    if (!docSnap.exists() && !hasConfirmedServerSessionRef.current && isLocalStillValid) {
+                        syncTimerToFirestore(cur);
+                        return;
+                    }
+
                     const wasConfirmedOnServer = hasConfirmedServerSessionRef.current;
                     clearTimeoutRef.current = setTimeout(() => {
                         if (Date.now() - localWriteTimestampRef.current >= 2500 && !activeTimerRef.current?.offlineDirty) {
@@ -180,9 +241,12 @@ export const TimerProvider = ({ children }: { children: ReactNode }) => {
 
                 // Do not restore an already-expired remote session
                 if (!isPaused && expectedEndTime <= now) {
+                    const localExpired = activeTimerRef.current && !activeTimerRef.current.isPaused && activeTimerRef.current.expectedEndTime <= now;
                     if (activeTimerRef.current) {
                         setActiveTimer(null);
-                        setLastRemoteUpdateAt(Date.now());
+                        if (!localExpired) {
+                            setLastRemoteUpdateAt(Date.now());
+                        }
                         localStorage.removeItem(STORAGE_KEY);
                     }
                     return;
@@ -203,7 +267,9 @@ export const TimerProvider = ({ children }: { children: ReactNode }) => {
                         taskId: data.taskId || undefined
                     };
 
-                    hasConfirmedServerSessionRef.current = true;
+                    if (!docSnap.metadata.fromCache) {
+                        hasConfirmedServerSessionRef.current = true;
+                    }
                     setActiveTimer(newTimer);
                     setLastRemoteUpdateAt(Date.now());
                     localStorage.setItem(STORAGE_KEY, JSON.stringify(newTimer));
@@ -219,31 +285,7 @@ export const TimerProvider = ({ children }: { children: ReactNode }) => {
             }
             unsubscribe();
         };
-    }, [user, isInitialized]);
-
-    const buildActiveSessionPayload = (encryptedName: string, timer: ActiveTimer, now: number) => {
-        const durationMillis = timer.initialDuration * 60 * 1000;
-        const startedAtMillis = timer.isPaused
-            ? now - (durationMillis - (timer.timeLeftWhenPaused || 0) * 1000)
-            : timer.expectedEndTime - durationMillis;
-
-        return {
-            currentTaskId: encryptedName,
-            status: timer.isPaused ? 'paused' : 'running',
-            startedAt: new Date(startedAtMillis),
-            durationMillis,
-            expectedEndTime: timer.expectedEndTime,
-            notified: false,
-            pausedAtMillis: timer.isPaused ? now : null,
-            timeLeftWhenPaused: timer.isPaused ? (timer.timeLeftWhenPaused ?? 0) : null,
-            updatedByDeviceId: deviceIdRef.current,
-            updatedAtMillis: now,
-            category: timer.category || null,
-            color: timer.color || null,
-            coOpSessionId: timer.coOpSessionId || null,
-            taskId: timer.taskId || null,
-        };
-    };
+    }, [user, isInitialized, syncTimerToFirestore]);
 
     const saveTimer = useCallback((timer: ActiveTimer | null) => {
         localWriteTimestampRef.current = Date.now();
@@ -258,7 +300,7 @@ export const TimerProvider = ({ children }: { children: ReactNode }) => {
         activeTimerRef.current = enrichedTimer;
         setActiveTimer(enrichedTimer);
         if (enrichedTimer) {
-            hasConfirmedServerSessionRef.current = isOnlineNow;
+            hasConfirmedServerSessionRef.current = false;
             try {
                 localStorage.setItem(STORAGE_KEY, JSON.stringify(enrichedTimer));
             } catch (e) {
@@ -267,11 +309,7 @@ export const TimerProvider = ({ children }: { children: ReactNode }) => {
 
             // Sync to Firestore immediately when online
             if (user && isOnlineNow) {
-                const now = Date.now();
-                encryptText(enrichedTimer.taskName, user.uid).then(encryptedName => {
-                    const payload = buildActiveSessionPayload(encryptedName, enrichedTimer, now);
-                    setDoc(doc(db, 'active_sessions', user.uid), payload).catch(console.error);
-                }).catch(() => {});
+                syncTimerToFirestore(enrichedTimer);
             }
         } else {
             hasConfirmedServerSessionRef.current = false;
@@ -281,7 +319,7 @@ export const TimerProvider = ({ children }: { children: ReactNode }) => {
                 deleteDoc(doc(db, 'active_sessions', user.uid)).catch(console.error);
             }
         }
-    }, [user]);
+    }, [user, syncTimerToFirestore]);
 
     // Auto-persist changes to localStorage
     useEffect(() => {
@@ -314,7 +352,6 @@ export const TimerProvider = ({ children }: { children: ReactNode }) => {
 
         localWriteTimestampRef.current = Date.now();
         const isOnlineNow = typeof navigator === 'undefined' || navigator.onLine;
-        hasConfirmedServerSessionRef.current = isOnlineNow;
 
         const updated: ActiveTimer = {
             ...prev,
@@ -340,38 +377,35 @@ export const TimerProvider = ({ children }: { children: ReactNode }) => {
 
         // Sync to Firestore immediately outside React state updater
         if (user && isOnlineNow) {
-            const now = Date.now();
-            encryptText(updated.taskName, user.uid).then(encryptedName => {
-                const payload = buildActiveSessionPayload(encryptedName, updated, now);
-                setDoc(doc(db, 'active_sessions', user.uid), payload).catch(console.error);
-            }).catch(() => {});
+            syncTimerToFirestore(updated);
         }
-    }, [user]);
+    }, [user, syncTimerToFirestore]);
 
-    // Sync offline-modified timer state back to Firestore when internet returns
+    // Sync offline-modified or unconfirmed timer state back to Firestore when internet returns or tab becomes visible
     useEffect(() => {
         const syncActiveTimerOnReconnect = () => {
             const cur = activeTimerRef.current;
-            if (!user || !cur || !cur.offlineDirty) return;
+            if (!user || !cur) return;
+            if (!cur.offlineDirty && hasConfirmedServerSessionRef.current) return;
             if (typeof navigator !== 'undefined' && !navigator.onLine) return;
+            if (!cur.isPaused && cur.expectedEndTime <= Date.now()) return;
 
-            const now = Date.now();
-            const cleaned: ActiveTimer = { ...cur, offlineDirty: false };
-            activeTimerRef.current = cleaned;
-            setActiveTimer(cleaned);
-            try {
-                localStorage.setItem(STORAGE_KEY, JSON.stringify(cleaned));
-            } catch {}
+            syncTimerToFirestore(cur);
+        };
 
-            encryptText(cleaned.taskName, user.uid).then(encryptedName => {
-                const payload = buildActiveSessionPayload(encryptedName, cleaned, now);
-                setDoc(doc(db, 'active_sessions', user.uid), payload).catch(console.error);
-            }).catch(() => {});
+        const handleVisibility = () => {
+            if (document.visibilityState === 'visible') {
+                syncActiveTimerOnReconnect();
+            }
         };
 
         window.addEventListener('app-online-sync', syncActiveTimerOnReconnect);
-        return () => window.removeEventListener('app-online-sync', syncActiveTimerOnReconnect);
-    }, [user]);
+        document.addEventListener('visibilitychange', handleVisibility);
+        return () => {
+            window.removeEventListener('app-online-sync', syncActiveTimerOnReconnect);
+            document.removeEventListener('visibilitychange', handleVisibility);
+        };
+    }, [user, syncTimerToFirestore]);
 
     return (
         <TimerContext.Provider value={{ activeTimer, isInitialized, lastRemoteUpdateAt, focusInterval, setFocusInterval, startTimer, clearTimer, updateTimer }}>

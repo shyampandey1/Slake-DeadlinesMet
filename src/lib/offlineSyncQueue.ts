@@ -17,6 +17,7 @@ import {
   type Firestore,
 } from 'firebase/firestore';
 import { encryptText } from '@/lib/crypto';
+import { coinFieldsUpdate, getUserCoins } from '@/lib/userMetrics';
 import type { Task, UserPresetTask, ProfileType } from '@/types';
 import type { CustomRoutineProfile } from '@/types/routineTuner';
 
@@ -236,20 +237,7 @@ export function mergePendingProfilePatches<T extends Record<string, any>>(uid: s
   }
   const coinDelta = getPendingCoinDelta(uid);
   if (coinDelta > 0) {
-    const cur = Math.max(
-      Number(merged.slakeCoins) || 0,
-      Number(merged.slakeCredits) || 0,
-      Number(merged.slakeBalance) || 0,
-      Number(merged.coins) || 0
-    );
-    const nextCoins = cur + coinDelta;
-    merged = {
-      ...merged,
-      slakeCoins: nextCoins,
-      slakeCredits: nextCoins,
-      slakeBalance: nextCoins,
-      coins: nextCoins,
-    };
+    merged = { ...merged, ...coinFieldsUpdate(getUserCoins(merged) + coinDelta) };
   }
   return merged;
 }
@@ -386,16 +374,7 @@ export async function flushOfflineOutbox(uid: string, db: Firestore): Promise<vo
     try {
       // 1. Flush pending coin increments atomically
       if (coinDelta > 0) {
-        await setDoc(
-          doc(db, 'users', uid),
-          {
-            slakeCoins: increment(coinDelta),
-            slakeCredits: increment(coinDelta),
-            slakeBalance: increment(coinDelta),
-            coins: increment(coinDelta),
-          },
-          { merge: true }
-        );
+        await setDoc(doc(db, 'users', uid), coinFieldsUpdate(increment(coinDelta)), { merge: true });
         setPendingCoinDelta(uid, 0);
       }
 

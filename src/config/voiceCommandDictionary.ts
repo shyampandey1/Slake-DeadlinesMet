@@ -1,5 +1,11 @@
-import { VoiceIntentAction, VoiceCategory, VoiceRoute, JEV_VOICE_DATASET, JevVoiceRecord } from '@/types/voice';
-import { wasmLevenshteinDistance, wasmDiceCoefficient } from '@/lib/wasmSemantic';
+import { VoiceIntentAction, VoiceCategory, VoiceRoute, VoiceIntentPayload, JEV_VOICE_DATASET, JevVoiceRecord } from '@/types/voice';
+import {
+  levenshteinDistance,
+  diceCoefficient,
+  computeWordSimilarity,
+  computeWordAlignment,
+  SHARED_TASK_STOP_WORDS,
+} from '@/lib/textSimilarity';
 
 export interface CommandDefinition {
   taskId?: string;
@@ -132,745 +138,87 @@ function buildDatasetCommandDefinitions(): CommandDefinition[] {
 
 const DATASET_COMMANDS = buildDatasetCommandDefinitions();
 
+type FlexCmdExtra = Omit<CommandDefinition, 'action' | 'phrases' | 'patterns' | 'speechFeedback' | 'description'>;
+const flexCmd = (
+  action: VoiceIntentAction,
+  phrases: string[],
+  patterns: RegExp[],
+  speechFeedback: string,
+  description: string,
+  extra?: FlexCmdExtra
+): CommandDefinition => ({ action, phrases, patterns, speechFeedback, description, ...extra });
+
 // Extended regex patterns & flexible fallback commands
 const FLEXIBLE_COMMANDS: CommandDefinition[] = [
-  // 1. Navigation flexible patterns
-  {
-    action: 'NAVIGATE',
-    phrases: ['home', 'go home', 'open home', 'take me home', 'dashboard', 'main screen', 'back to dashboard'],
-    patterns: [
-      /^(?:(?:gos+tos+|opens+|takes+mes+tos+)?(?:home|dashboard|homescreen|mains+screen)|home)$/i
-    ],
-    targetRoute: '/',
-    speechFeedback: 'Opening dashboard.',
-    description: 'Jump to the main dashboard'
-  },
-  {
-    action: 'NAVIGATE',
-    phrases: ['routine', 'open routine', 'my routine', 'show my routine', "today's schedule", 'schedule', 'check routine', 'view routine', 'planner'],
-    patterns: [
-      /^(?:(?:open|show|gos+to|view|check)s+)?(?:mys+)?(?:routine|schedule|today'?ss+schedule|planner)$/i
-    ],
-    targetRoute: '/routine',
-    speechFeedback: 'Here is your routine.',
-    description: 'View daily routine schedule'
-  },
-  {
-    action: 'NAVIGATE',
-    phrases: ['reformers', 'go to reformers', 'open reformers', 'open reformer league', 'show reformers', 'the league', 'community', 'community page'],
-    patterns: [
-      /^(?:(?:open|show|gos+to|view|check)s+)?(?:thes+)?(?:reformer(?:s)?(?:s+league)?|community(?:s+page)?|league)$/i
-    ],
-    targetRoute: '/reformers',
-    speechFeedback: 'Opening Reformers League.',
-    description: 'Enter Reformers League'
-  },
-  {
-    action: 'NAVIGATE',
-    phrases: ['rewards', 'open rewards', 'show achievement center', 'view my coins', 'check wallet', 'wallet', 'achievements', 'open achievements'],
-    patterns: [
-      /^(?:(?:open|show|gos+to|view|check)s+)?(?:mys+)?(?:rewards|achievement(?:s)?(?:s+center)?|wallet|coins|store)$/i
-    ],
-    targetRoute: '/rewards',
-    speechFeedback: 'Opening Achievement Center.',
-    description: 'Achievement and rewards center'
-  },
-  {
-    action: 'NAVIGATE',
-    phrases: ['logbook', 'open logbook', 'task log', 'open task log', 'log book', 'open log book', 'task logbook', 'open task logbook', 'show logbook', 'view logbook', 'history', 'task history', 'view insights', 'task analytics', 'open history', 'my logbook'],
-    patterns: [
-      /^(?:(?:open|show|gos+to|view|check)s+)?(?:mys+)?(?:logs*book|tasks*log(?:s*book)?|tasks*history|history|insights|analytics)$/i
-    ],
-    targetRoute: '/logbook',
-    speechFeedback: 'Opening Task Log Book.',
-    description: 'Analytics & task log book'
-  },
-  {
-    action: 'NAVIGATE',
-    phrases: ['settings', 'open settings', 'preferences', 'system settings', 'app config'],
-    patterns: [
-      /^(?:(?:open|show|gos+to|view|check)s+)?(?:settings|preferences|systems+settings|apps+config)$/i
-    ],
-    targetRoute: '/settings',
-    speechFeedback: 'Opening settings.',
-    description: 'App settings and preferences'
-  },
-
-  // 2. Active Timer flexible patterns
-  {
-    action: 'TIMER_START',
-    actionType: 'START',
-    phrases: ['start timer', 'begin task', 'start the clock', "let's go", 'run timer', 'start now'],
-    patterns: [/^(?:start|run|begin)\s+(?:the\s+)?(?:timer|clock|now|task)$/i, /^let'?s\s+go$/i],
-    speechFeedback: 'Timer started.',
-    description: 'Start active countdown timer'
-  },
-  {
-    action: 'TIMER_PAUSE',
-    actionType: 'PAUSE',
-    phrases: ['pause timer', 'pause the clock', 'hold on', 'wait a sec', 'take a pause', 'freeze timer'],
-    patterns: [/^(?:pause|hold\s+on|wait\s+a\s+sec|take\s+a\s+pause|freeze\s+timer)/i],
-    speechFeedback: 'Timer paused.',
-    description: 'Pause active timer'
-  },
-  {
-    action: 'TIMER_RESUME',
-    actionType: 'RESUME',
-    phrases: ['resume timer', 'unpause', 'keep going', 'continue session', 'back to work'],
-    patterns: [/^(?:resume|unpause|keep\s+going|continue|back\s+to\s+work)/i],
-    speechFeedback: 'Resuming timer.',
-    description: 'Resume active timer'
-  },
-  {
-    action: 'TIMER_STOP',
-    actionType: 'COMPLETE',
-    phrases: ['stop timer', 'end task', 'finish task', 'mark complete', 'wrap it up', 'task done'],
-    patterns: [/^(?:stop\s+timer|end\s+task|finish\s+task|mark\s+complete|wrap\s+it\s+up|task\s+done)$/i],
-    speechFeedback: 'Task completed. Great work!',
-    description: 'Complete active task'
-  },
-  {
-    action: 'TIMER_STOP',
-    actionType: 'ABORT',
-    phrases: ['cancel timer', 'abort task', 'reset timer', 'discard clock', 'stop without saving'],
-    patterns: [/^(?:cancel\s+timer|abort\s+task|reset\s+timer|discard\s+clock|stop\s+without\s+saving)$/i],
-    speechFeedback: 'Timer reset.',
-    description: 'Abort / reset active timer'
-  },
-  {
-    action: 'TIMER_EXTEND',
-    actionType: 'EXTEND',
-    phrases: ['add 5 minutes', 'give me 5 more minutes', 'extend by 5', '5 more minutes'],
-    patterns: [/(?:add|give\s+me|extend(?:\s+timer)?(?:\s+by)?)\s*5(?:\s+more)?\s*min/i],
-    durationMinutes: 5,
-    extendMinutes: 5,
-    speechFeedback: 'Added 5 minutes.',
-    description: 'Extend timer by 5 minutes'
-  },
-  {
-    action: 'TIMER_EXTEND',
-    actionType: 'EXTEND',
-    phrases: ['add 10 minutes', 'give me 10 more minutes', 'extend timer by 10', '10 more minutes'],
-    patterns: [/(?:add|give\s+me|extend(?:\s+timer)?(?:\s+by)?)\s*10(?:\s+more)?\s*min/i],
-    durationMinutes: 10,
-    extendMinutes: 10,
-    speechFeedback: 'Added 10 minutes.',
-    description: 'Extend timer by 10 minutes'
-  },
-  {
-    action: 'TIMER_SET_INTERVAL',
-    actionType: 'SET_INTERVAL',
-    phrases: ['remind me every 5 minutes', 'set interval 5 minutes', 'alert every 5 mins', '5 minute chimes'],
-    patterns: [/(?:remind\s+me\s+every|set\s+interval(?:\s+to)?|alert\s+every)\s*5\s*min/i],
-    durationMinutes: 5,
-    intervalMinutes: 5,
-    speechFeedback: 'Interval set to 5 minutes.',
-    description: 'Set 5 minute interval alerts'
-  },
-  {
-    action: 'TIMER_SET_INTERVAL',
-    actionType: 'SET_INTERVAL',
-    phrases: ['remind me every 10 minutes', 'set interval 10 minutes', 'alert every 10 mins', '10 minute interval'],
-    patterns: [/(?:remind\s+me\s+every|set\s+interval(?:\s+to)?|alert\s+every)\s*10\s*min/i],
-    durationMinutes: 10,
-    intervalMinutes: 10,
-    speechFeedback: 'Interval set to 10 minutes.',
-    description: 'Set 10 minute interval alerts'
-  },
-
-  // Dynamic regex patterns for MOVERS Task Creation with variable durations
-  {
-    action: 'TASK_CREATE',
-    taskName: 'Deep Breathing',
-    phrases: ['start deep breathing', 'deep breathing 1 minute', 'deep breathing in 30 seconds', 'box breathing 4 minutes', 'breathe in and out'],
-    patterns: [
-      /(?:start|begin|do)?\s*(?:deep\s+)?breath(?:ing|e)?(?:\s+session|\s+exercise)?(?:\s+in|\s+for|\s+of)?\s*(\d+(?:\.\d+)?| half )?\s*(?:sec|second|seconds|s|min|minute|minutes|m)?/i,
-      /(\d+(?:\.\d+)?)\s*(?:sec|second|seconds|s|min|minute|minutes|m)?\s*(?:of\s+)?(?:deep\s+)?breath(?:ing|e)?/i,
-      /box\s+breathing\s*(\d+)?/i,
-      /oxygenation\s+session/i
-    ],
-    category: 'Meditation',
-    durationMinutes: 4,
-    coinsAwarded: 30,
-    speechFeedback: 'Starting 4 minutes of deep breathing oxygenation. Breathe easy.',
-    description: 'Deep breathing oxygenation timer'
-  },
-  {
-    action: 'TASK_CREATE',
-    taskName: 'Meditation',
-    phrases: ['start meditation', 'meditate for 10 minutes', 'begin mindfulness', '10 minute meditation'],
-    patterns: [
-      /(?:start|begin|do)?\s*meditat(?:ion|e)(?:\s+in|\s+for|\s+of)?\s*(\d+(?:\.\d+)?| half )?\s*(?:sec|second|seconds|s|min|minute|minutes|m)?/i,
-      /(\d+(?:\.\d+)?)\s*(?:sec|second|seconds|s|min|minute|minutes|m)?\s*(?:of\s+)?meditat(?:ion|e)/i,
-      /begin\s+mindfulness/i
-    ],
-    category: 'Meditation',
-    durationMinutes: 10,
-    coinsAwarded: 30,
-    speechFeedback: 'Starting 10-minute meditation.',
-    description: 'Mindfulness meditation session'
-  },
-  {
-    action: 'TASK_CREATE',
-    taskName: 'Visualization',
-    phrases: ['start visualization', '10 minutes vision review', 'mental rehearsal', 'visualize goals'],
-    patterns: [
-      /(?:start|begin|do)?\s*visualiz(?:ation|e)(?:\s+in|\s+for|\s+of)?\s*(\d+(?:\.\d+)?| half )?\s*(?:sec|second|seconds|s|min|minute|minutes|m)?/i,
-      /vision\s+review/i,
-      /mental\s+rehearsal/i
-    ],
-    category: 'Productivity',
-    durationMinutes: 10,
-    coinsAwarded: 30,
-    speechFeedback: 'Starting visualization block.',
-    description: 'Mental rehearsal visualization'
-  },
-  {
-    action: 'TASK_CREATE',
-    taskName: 'Workout',
-    phrases: ['start workout', 'exercise for 20 minutes', 'morning physical warmup', 'start gym session'],
-    patterns: [
-      /(?:start|begin|do)?\s*(?:workout|exercise|gym|physical\s+warmup)(?:\s+in|\s+for|\s+of)?\s*(\d+(?:\.\d+)?| half )?\s*(?:sec|second|seconds|s|min|minute|minutes|m)?/i,
-      /(\d+(?:\.\d+)?)\s*(?:sec|second|seconds|s|min|minute|minutes|m)?\s*(?:of\s+)?(?:workout|exercise)/i
-    ],
-    category: 'Fitness',
-    durationMinutes: 20,
-    coinsAwarded: 40,
-    speechFeedback: 'Starting 20-minute workout.',
-    description: 'Physical workout and movement'
-  },
-  {
-    action: 'TASK_CREATE',
-    taskName: 'Reading',
-    phrases: ['start reading', 'read positive 15 minutes', 'wisdom reading', 'book time'],
-    patterns: [
-      /(?:start|begin|do)?\s*(?:reading|read\s+book|wisdom\s+reading|read\s+positive)(?:\s+in|\s+for|\s+of)?\s*(\d+(?:\.\d+)?| half )?\s*(?:sec|second|seconds|s|min|minute|minutes|m)?/i,
-      /book\s+time/i
-    ],
-    category: 'Creativity',
-    durationMinutes: 15,
-    coinsAwarded: 30,
-    speechFeedback: 'Starting reading session.',
-    description: 'Wisdom & positive reading'
-  },
-  {
-    action: 'TASK_CREATE',
-    taskName: 'Scribing',
-    phrases: ['start scribing', 'journal for 10 minutes', 'write diary', 'evening intention journaling'],
-    patterns: [
-      /(?:start|begin|do)?\s*(?:scribing|journaling|journal|write\s+diary)(?:\s+in|\s+for|\s+of)?\s*(\d+(?:\.\d+)?| half )?\s*(?:sec|second|seconds|s|min|minute|minutes|m)?/i
-    ],
-    category: 'Creativity',
-    durationMinutes: 10,
-    coinsAwarded: 30,
-    speechFeedback: 'Starting scribing session.',
-    description: 'Daily intention scribing & journaling'
-  },
-  {
-    action: 'TASK_CREATE',
-    taskName: 'Deep Work',
-    phrases: ['start deep work', 'code for 45 minutes', 'focus block 30 minutes', 'engineering sprint'],
-    patterns: [
-      /(?:start|begin|do)?\s*(?:deep\s+work|coding|focus\s+block|engineering\s+sprint)(?:\s+in|\s+for|\s+of)?\s*(\d+(?:\.\d+)?| half )?\s*(?:sec|second|seconds|s|min|minute|minutes|m)?/i
-    ],
-    category: 'Productivity',
-    durationMinutes: 45,
-    coinsAwarded: 50,
-    speechFeedback: 'Starting deep work sprint.',
-    description: 'Deep work focus sprint'
-  },
-  {
-    action: 'TASK_CREATE',
-    taskName: 'Drink a Glass of Water',
-    phrases: [
-      'drink a glass of water',
-      'drink glass of water',
-      'drink water',
-      'drink water timer',
-      'drink some water',
-      'have a glass of water',
-      'get a glass of water',
-      'hydrate',
-      'water break',
-      'hydration break',
-      'time to drink water',
-    ],
-    patterns: [
-      /(?:start|begin|do|let'?s|i\s+want\s+to|time\s+to|need\s+to)?\s*(?:drink(?:\s+a|\s+some)?(?:\s+glass\s+of|\s+cup\s+of)?\s+water|have\s+a\s+glass\s+of\s+water|get\s+a\s+glass\s+of\s+water|glass\s+of\s+water|hydrate|water\s+break|hydration\s+break)(?:\s+timer|\s+in|\s+for|\s+of)?\s*(\d+(?:\.\d+)?| half )?\s*(?:sec|second|seconds|s|min|minute|minutes|m)?/i
-    ],
-    category: 'Hydration',
-    durationMinutes: 1,
-    coinsAwarded: 30,
-    speechFeedback: 'Starting 1-minute water break.',
-    description: 'Hydration break timer (1 minute)'
-  },
-  {
-    action: 'TASK_CREATE',
-    taskName: 'Clean Workspace',
-    phrases: ['clean workspace', 'make my bed', 'set the bed', 'set work table', 'desk tidy 5 minutes'],
-    patterns: [
-      /(?:start|begin|do)?\s*(?:clean\s+workspace|tidy\s+desk|make\s+(?:my\s+)?bed|set\s+(?:the\s+)?bed|set\s+work\s+table)(?:\s+in|\s+for|\s+of)?\s*(\d+(?:\.\d+)?| half )?\s*(?:sec|second|seconds|s|min|minute|minutes|m)?/i
-    ],
-    category: 'Hygiene',
-    durationMinutes: 5,
-    coinsAwarded: 25,
-    speechFeedback: 'Starting workspace hygiene.',
-    description: 'Workspace hygiene & environment setup'
-  },
-  {
-    action: 'TASK_CREATE',
-    taskName: 'Eye Strain Exercise',
-    phrases: ['eye strain exercise', 'take eye strain break', '20-20-20 eye rest', 'rest my eyes', 'eye exercise'],
-    patterns: [
-      /(?:start|begin|do|take)?\s*(?:eye\s+strain(?:\s+exercise|\s+break)?|20-20-20\s+eye\s+rest|rest\s+(?:my\s+)?eyes|eye\s+exercise)(?:\s+in|\s+for|\s+of)?\s*(\d+(?:\.\d+)?| half )?\s*(?:sec|second|seconds|s|min|minute|minutes|m)?/i
-    ],
-    category: 'Hygiene',
-    durationMinutes: 2,
-    coinsAwarded: 35,
-    speechFeedback: 'Starting 2-minute eye exercise.',
-    description: 'Eye strain relief & 20-20-20 exercise'
-  },
-
-  // 4. One-shot quick logging (Explicit past-tense only)
-  {
-    action: 'TASK_LOG_QUICK',
-    phrases: ['log water', 'drank a glass of water', 'finished my water', 'water logged'],
-    patterns: [
-      /^(?:i\s+)?(?:already\s+)?(?:drank|logged|finished)\s+(?:a\s+)?(?:glass\s+of\s+)?(?:water|hydration)$/i,
-      /^(?:water|hydration)\s+(?:logged|done|checked|finished)$/i
-    ],
-    category: 'Hydration',
-    coinsAwarded: 15,
-    earnedCoins: 15,
-    speechFeedback: 'Logged. Plus 15 coins!',
-    description: 'Instant water logging'
-  },
-  {
-    action: 'TASK_LOG_QUICK',
-    phrases: ['bed made', 'made my bed', 'table cleaned', 'desk organized'],
-    patterns: [
-      /^(?:i\s+)?(?:already\s+)?(?:made\s+(?:my\s+)?bed|table\s+cleaned|desk\s+organized)$/i,
-      /^(?:bed\s+made|bed\s+done)$/i
-    ],
-    category: 'Hygiene',
-    coinsAwarded: 15,
-    earnedCoins: 15,
-    speechFeedback: 'Logged. Plus 15 coins!',
-    description: 'Instant domestic hygiene logging'
-  },
-  {
-    action: 'TASK_LOG_QUICK',
-    phrases: ['quick stretch done', 'finished pushups', 'completed 10 squats'],
-    patterns: [
-      /^(?:i\s+)?(?:already\s+)?(?:quick\s+stretch\s+done|finished\s+pushups|completed\s+10\s+squats)$/i,
-      /^(?:stretch|pushups|squats)\s+(?:done|completed|logged)$/i
-    ],
-    category: 'Fitness',
-    coinsAwarded: 40,
-    earnedCoins: 40,
-    speechFeedback: 'Fitness logged. Plus 40 coins!',
-    description: 'Instant fitness logging'
-  },
-
-  // 5. Co-op sync
-  {
-    action: 'COOP_ACTION',
-    actionType: 'INVITE_PARTNER',
-    phrases: ['invite co reformer', 'start partner session', 'invite duet partner', 'co op with partner'],
-    patterns: [/(?:invite|start)\s+(?:co\s*reformer|partner\s+session|duet\s+partner|co\s*op\s+with\s+partner)/i],
-    coopAction: 'invite',
-    speechFeedback: 'Invitation sent.',
-    description: 'Invite co-reformer duet partner'
-  },
-  {
-    action: 'COOP_ACTION',
-    actionType: 'BROADCAST_START',
-    phrases: ['coach start group sprint', 'start class timer', 'run co op timer for all', 'start group test'],
-    patterns: [/(?:coach\s+)?(?:start\s+group\s+sprint|start\s+class\s+timer|run\s+co\s*op\s+timer\s+for\s+all|start\s+group\s+test)/i],
-    coopAction: 'start_sprint',
-    speechFeedback: 'Group sprint started.',
-    description: 'Broadcast start group sprint'
-  },
-  {
-    action: 'COOP_ACTION',
-    actionType: 'BROADCAST_PAUSE',
-    phrases: ['coach pause group timer', 'pause class session', 'pause group clock'],
-    patterns: [/(?:coach\s+)?(?:pause\s+group\s+timer|pause\s+class\s+session|pause\s+group\s+clock)/i],
-    coopAction: 'pause_group',
-    speechFeedback: 'Group timer paused.',
-    description: 'Broadcast pause group sprint'
-  },
-
-  // 6. Rewards, Payouts & Certificates
-  {
-    action: 'REWARDS_ACTION',
-    actionType: 'REDEEM_UPI',
-    phrases: ['redeem payout', 'withdraw cash', 'claim direct payout', 'cash out my coins', 'claim 10 rupees'],
-    patterns: [/(?:redeem\s+payout|withdraw\s+cash|claim\s+direct\s+payout|cash\s+out\s+my\s+coins|claim\s+10\s+rupees)/i],
-    rewardsAction: 'redeem',
-    speechFeedback: 'Opening payout window.',
-    description: 'Redeem direct cash payout'
-  },
-  {
-    action: 'REWARDS_ACTION',
-    actionType: 'PIN_CERTIFICATE',
-    phrases: ['pin certificate', 'feature my certificate', 'pin to profile', 'pin achievement'],
-    patterns: [/(?:pin\s+certificate|feature\s+my\s+certificate|pin\s+to\s+profile|pin\s+achievement)/i],
-    rewardsAction: 'pin_certificate',
-    speechFeedback: 'Certificate pinned to profile.',
-    description: 'Pin certificate to profile'
-  },
-  {
-    action: 'REWARDS_ACTION',
-    actionType: 'CHECK_BALANCE',
-    phrases: ['check coin balance', 'how many coins do I have', 'my wallet balance', 'check balance'],
-    patterns: [/(?:check\s+coin\s+balance|how\s+many\s+coins\s+do\s+i\s+have|my\s+wallet\s+balance|check\s+balance)/i],
-    rewardsAction: 'check_balance',
-    speechFeedback: 'Checking your coin balance.',
-    description: 'Check coin balance'
-  },
-
-  // 7. Sensors & Multimodal Toggles
-  {
-    action: 'SENSOR_ENVIRONMENT_TOGGLE',
-    actionType: 'TOGGLE_EYE_TRACKING_ON',
-    phrases: ['turn on eye tracking', 'enable gaze control', 'hands free mode on', 'start eye sensor'],
-    patterns: [/(?:turn\s+on\s+eye\s+tracking|enable\s+gaze\s+control|hands\s+free\s+mode\s+on|start\s+eye\s+sensor)/i],
-    sensorType: 'eye_tracking',
-    sensorState: 'on',
-    speechFeedback: 'Gaze control active.',
-    description: 'Turn on eye tracking'
-  },
-  {
-    action: 'SENSOR_ENVIRONMENT_TOGGLE',
-    actionType: 'TOGGLE_EYE_TRACKING_OFF',
-    phrases: ['turn off eye tracking', 'disable gaze control', 'exit hands free'],
-    patterns: [/(?:turn\s+off\s+eye\s+tracking|disable\s+gaze\s+control|exit\s+hands\s+free)/i],
-    sensorType: 'eye_tracking',
-    sensorState: 'off',
-    speechFeedback: 'Gaze control disabled.',
-    description: 'Turn off eye tracking'
-  },
-  {
-    action: 'SENSOR_ENVIRONMENT_TOGGLE',
-    actionType: 'AUDIO_WATER_ON',
-    phrases: ['turn on water sounds', 'play pouring audio', 'enable ambient sound'],
-    patterns: [/(?:turn\s+on\s+water\s+sounds|play\s+pouring\s+audio|enable\s+ambient\s+sound)/i],
-    sensorType: 'water_sounds',
-    sensorState: 'on',
-    speechFeedback: 'Water sounds enabled.',
-    description: 'Turn on water soundscape'
-  },
-  {
-    action: 'SENSOR_ENVIRONMENT_TOGGLE',
-    actionType: 'AUDIO_MUTE',
-    phrases: ['mute sounds', 'turn off audio', 'silent mode'],
-    patterns: [/(?:mute\s+sounds|turn\s+off\s+audio|silent\s+mode)/i],
-    sensorType: 'ambient_noise',
-    sensorState: 'off',
-    speechFeedback: 'Audio muted.',
-    description: 'Mute sounds'
-  },
-  {
-    action: 'SENSOR_ENVIRONMENT_TOGGLE',
-    actionType: 'AUDIO_BREATHE_ON',
-    phrases: ['enable breathing chimes', 'turn on breathing sounds', 'play chimes'],
-    patterns: [/(?:enable\s+breathing\s+chimes|turn\s+on\s+breathing\s+sounds|play\s+chimes)/i],
-    sensorType: 'ambient_noise',
-    sensorState: 'on',
-    speechFeedback: 'Breathing chimes active.',
-    description: 'Enable breathing chimes'
-  },
-
-  // 8. New Flexible Patterns for Pomodoro, Breaks, Timer Multiply & Extend
-  {
-    action: 'TIMER_MULTIPLY',
-    actionType: 'DOUBLE',
-    factor: 2,
-    phrases: ['double the time', 'double timer', 'double duration', 'multiply timer by two', 'double the timer'],
-    patterns: [/^(?:double(?:\s+the)?\s+(?:timer|time|duration)|multiply\s+timer\s+by\s+(?:two|2))$/i],
-    speechFeedback: 'Timer duration doubled.',
-    description: 'Double the current timer duration'
-  },
-  {
-    action: 'TIMER_EXTEND',
-    actionType: 'EXTEND',
-    durationMinutes: 2,
-    additionalMinutes: 2,
-    phrases: ['add 2 minutes', 'two more minutes', 'extend by 2 minutes', 'give me 2 minutes'],
-    patterns: [/^(?:add|extend(?:\s+by)?|give\s+me)\s*2(?:\s+more)?\s*min/i, /^two\s+more\s+minutes$/i],
-    speechFeedback: 'Added 2 minutes.',
-    description: 'Extend timer by 2 minutes'
-  },
-  {
-    action: 'TIMER_EXTEND',
-    actionType: 'EXTEND',
-    durationMinutes: 30,
-    additionalMinutes: 30,
-    phrases: ['add 30 minutes', 'half hour more', 'extend by half hour', 'give me 30 minutes'],
-    patterns: [/^(?:add|extend(?:\s+by)?|give\s+me)\s*30(?:\s+more)?\s*min/i, /^(?:half\s+an?\s+hour\s+more|add\s+half\s+an?\s+hour)$/i],
-    speechFeedback: 'Added 30 minutes.',
-    description: 'Extend timer by 30 minutes'
-  },
-  {
-    action: 'TASK_CREATE',
-    taskName: 'Pomodoro',
-    category: 'Productivity',
-    durationMinutes: 25,
-    coinsAwarded: 50,
-    phrases: ['start pomodoro', '25 minute pomodoro', 'pomodoro sprint', 'begin pomodoro', 'do a pomodoro'],
-    patterns: [/^(?:start|begin|do\s+a)?\s*(?:25\s*min(?:ute)?\s*)?pomodoro(?:\s+sprint|\s+session)?$/i],
-    speechFeedback: 'Starting 25-minute Pomodoro.',
-    description: '25-minute Pomodoro focus block'
-  },
-  {
-    action: 'TASK_CREATE',
-    taskName: '50/10 Flow Block',
-    category: 'Productivity',
-    durationMinutes: 50,
-    coinsAwarded: 50,
-    phrases: ['start 50 10 sprint', '50 minute flow block', 'extended pomodoro', '50 minute sprint', 'start flow block'],
-    patterns: [/^(?:start|begin)?\s*50(?:\s*\/?\s*10)?\s*(?:min(?:ute)?\s*)?(?:sprint|flow\s+block|focus\s+block)$/i],
-    speechFeedback: 'Starting 50-minute focus block.',
-    description: '50-minute flow sprint'
-  },
-  {
-    action: 'TASK_CREATE',
-    taskName: 'Short Break',
-    category: 'Meditation',
-    durationMinutes: 5,
-    coinsAwarded: 15,
-    phrases: ['take a 5 minute break', 'short break', '5 minute rest', 'quick break', '5 minute break'],
-    patterns: [/^(?:take\s+a\s+)?(?:5\s*min(?:ute)?\s*)?(?:short\s+break|quick\s+break|5\s*min(?:ute)?\s*rest)$/i],
-    speechFeedback: 'Starting 5-minute break.',
-    description: '5-minute short break'
-  },
-  {
-    action: 'TASK_CREATE',
-    taskName: 'Long Break',
-    category: 'Meditation',
-    durationMinutes: 15,
-    coinsAwarded: 15,
-    phrases: ['take a 15 minute break', 'long break', 'recharge 15 minutes', '15 minute rest'],
-    patterns: [/^(?:take\s+a\s+)?(?:15\s*min(?:ute)?\s*)?(?:long\s+break|recharge|15\s*min(?:ute)?\s*rest)$/i],
-    speechFeedback: 'Starting 15-minute break.',
-    description: '15-minute long recharge break'
-  },
-  {
-    action: 'TASK_CREATE',
-    taskName: 'Coding Session',
-    category: 'Productivity',
-    durationMinutes: 45,
-    coinsAwarded: 50,
-    phrases: ['start coding session', 'debug code 45 minutes', 'software sprint', 'programming session'],
-    patterns: [/^(?:start\s+)?(?:coding\s+session|debug\s+code(?:\s+45\s*min)?|software\s+sprint|programming\s+session)$/i],
-    speechFeedback: 'Starting 45-minute coding sprint.',
-    description: '45-minute software coding sprint'
-  },
-  {
-    action: 'TASK_CREATE',
-    taskName: 'Deep Research',
-    category: 'Productivity',
-    durationMinutes: 30,
-    coinsAwarded: 50,
-    phrases: ['start research block', 'deep research 30 minutes', 'literature review', 'academic research'],
-    patterns: [/^(?:start\s+)?(?:deep\s+)?research(?:\s+block|\s+session)?(?:\s+30\s*min)?$/i, /^literature\s+review$/i],
-    speechFeedback: 'Starting 30-minute research block.',
-    description: '30-minute research block'
-  },
-  {
-    action: 'TASK_CREATE',
-    taskName: 'Exam Prep',
-    category: 'Productivity',
-    durationMinutes: 40,
-    coinsAwarded: 50,
-    phrases: ['start exam prep', 'revision session 40 minutes', 'study for test', 'exam revision'],
-    patterns: [/^(?:start\s+)?(?:exam\s+prep|revision\s+session(?:\s+40\s*min)?|study\s+for\s+test|exam\s+revision)$/i],
-    speechFeedback: 'Starting 40-minute study session.',
-    description: '40-minute exam prep session'
-  },
-  {
-    action: 'TASK_CREATE',
-    taskName: 'Brainstorming',
-    category: 'Creativity',
-    durationMinutes: 15,
-    coinsAwarded: 30,
-    phrases: ['brainstorming session', 'ideation 15 minutes', 'mind mapping', 'start brainstorming'],
-    patterns: [/^(?:start\s+)?(?:brainstorming(?:\s+session)?|ideation(?:\s+15\s*min)?|mind\s+mapping)$/i],
-    speechFeedback: 'Starting 15-minute brainstorm.',
-    description: '15-minute brainstorming session'
-  },
-  {
-    action: 'TASK_LOG_QUICK',
-    taskName: 'Posture Check',
-    category: 'Fitness',
-    durationMinutes: 1,
-    coinsAwarded: 15,
-    phrases: ['posture check', 'fix my posture', 'ergonomic reset', 'straighten back', 'align posture'],
-    patterns: [/^(?:posture\s+check|fix\s+(?:my\s+)?posture|ergonomic\s+reset|straighten\s+back|align\s+posture)$/i],
-    speechFeedback: 'Posture check logged. Sit tall!',
-    description: 'Ergonomic posture check'
-  },
-  {
-    action: 'TASK_LOG_QUICK',
-    taskName: 'Standing Desk',
-    category: 'Fitness',
-    durationMinutes: 1,
-    coinsAwarded: 15,
-    phrases: ['standing desk mode', 'stand up and work', 'standing mode on', 'switch to standing desk'],
-    patterns: [/^(?:standing\s+desk(?:\s+mode)?|stand\s+up\s+and\s+work|switch\s+to\s+standing\s+desk)$/i],
-    speechFeedback: 'Standing mode logged!',
-    description: 'Standing desk mode'
-  },
-  {
-    action: 'TASK_CREATE',
-    taskName: 'Power Nap',
-    category: 'Meditation',
-    durationMinutes: 20,
-    coinsAwarded: 30,
-    phrases: ['power nap 20 minutes', 'start 20 minute nap', 'quick nap', 'take a power nap', 'nap for 20 minutes'],
-    patterns: [/^(?:take\s+a\s+|start\s+)?(?:power\s+)?nap(?:\s+for|\s+in)?\s*(\d+)?\s*min(?:utes?)?$/i, /^quick\s+nap$/i],
-    speechFeedback: 'Starting 20-minute power nap.',
-    description: '20-minute power nap'
-  },
-  {
-    action: 'TASK_CREATE',
-    taskName: 'Desk Stretch',
-    category: 'Fitness',
-    durationMinutes: 5,
-    coinsAwarded: 40,
-    phrases: ['neck and shoulder stretch', '5 minute desk stretch', 'desk stretch', 'shoulder stretch', 'office stretch'],
-    patterns: [/^(?:start\s+|do\s+)?(?:5\s*min(?:ute)?\s*)?(?:neck\s+and\s+shoulder|desk|office)\s+stretch$/i],
-    speechFeedback: 'Starting 5-minute desk stretch.',
-    description: '5-minute desk stretch'
-  },
-  {
-    action: 'TASK_CREATE',
-    taskName: 'Brisk Walk',
-    category: 'Fitness',
-    durationMinutes: 20,
-    coinsAwarded: 40,
-    phrases: ['evening walk 20 minutes', 'go for a walk', 'morning walk', 'walk 20 minutes', 'take a walk'],
-    patterns: [/^(?:go\s+for\s+a|take\s+a|start\s+)?(?:evening|morning|brisk)?\s*walk(?:\s+for|\s+in)?\s*(\d+)?\s*min(?:utes?)?$/i],
-    speechFeedback: 'Starting 20-minute walk.',
-    description: '20-minute brisk walk'
-  },
-  {
-    action: 'TASK_LOG_QUICK',
-    taskName: 'Healthy Meal',
-    category: 'Hygiene',
-    durationMinutes: 1,
-    coinsAwarded: 15,
-    phrases: ['logged healthy meal', 'ate clean lunch', 'nutrition check', 'log healthy meal', 'clean breakfast logged'],
-    patterns: [/^(?:log(?:ged)?\s+healthy\s+meal|ate\s+clean(?:\s+lunch|\s+breakfast|\s+dinner)?|nutrition\s+check)$/i],
-    speechFeedback: 'Healthy meal logged!',
-    description: 'Log nutritious meal'
-  },
-  {
-    action: 'ROUTINE_CONTROL',
-    actionType: 'OPEN_TUNER_WIZARD',
-    phrases: ['tune my routine', 'open routine tuner', 'customize my schedule', 'launch schedule wizard', 'tune schedule'],
-    patterns: [/(?:tune|customize)\s+(?:my\s+)?(?:routine|schedule)|(?:open|launch)\s+(?:routine\s+tuner|schedule\s+wizard)/i],
-    speechFeedback: 'Opening Routine Tuner.',
-    description: 'Launch routine tuner wizard'
-  },
-  {
-    action: 'ROUTINE_CONTROL',
-    actionType: 'EXPORT_DM_FILE',
-    phrases: ['export my routine', 'download dm file', 'save routine to device', 'export dm file', 'download routine'],
-    patterns: [/(?:export|download|save)\s+(?:my\s+)?(?:routine|dm\s+file|schedule)(?:\s+to\s+device)?/i],
-    speechFeedback: 'Exporting your .dm routine.',
-    description: 'Export routine as .dm file'
-  },
-  {
-    action: 'ROUTINE_CONTROL',
-    actionType: 'IMPORT_DM_FILE',
-    phrases: ['import routine file', 'load dm file', 'import dm file', 'open routine file', 'upload dm file'],
-    patterns: [/(?:import|load|upload|open)\s+(?:routine\s+file|dm\s+file)/i],
-    speechFeedback: 'Opening routine file importer.',
-    description: 'Import routine from .dm file'
-  },
-  {
-    action: 'ROUTINE_CONTROL',
-    actionType: 'SHARE_ROUTINE_COMMUNITY',
-    phrases: ['share my routine', 'publish routine to reformers', 'share routine with reformers', 'publish schedule'],
-    patterns: [/(?:share|publish)\s+(?:my\s+)?(?:routine|schedule)(?:\s+(?:to|with)\s+reformers)?/i],
-    speechFeedback: 'Sharing routine with Reformers.',
-    description: 'Publish routine to Reformers community'
-  },
-  {
-    action: 'ROUTINE_CONTROL',
-    actionType: 'WRAPPER_SMART_WEAVE',
-    phrases: ['switch to smart weave', 'enable jev smart weave', 'activate smart weave', 'smart weave schedule'],
-    patterns: [/(?:switch\s+to|enable|activate)\s+(?:jev\s+)?smart\s+weave/i],
-    speechFeedback: 'Smart Weave schedule active.',
-    description: 'Activate smart weave schedule'
-  },
-  {
-    action: 'COOP_ACTION',
-    actionType: 'FIND_MATCH',
-    phrases: ['find focus partner', 'match me with a reformer', 'smart partner match', 'match focus partner', 'find co op partner'],
-    patterns: [/(?:find|match)(?:\s+me)?\s+(?:with\s+)?(?:a\s+)?(?:focus\s+partner|reformer|co\s*op\s+partner)|smart\s+partner\s+match/i],
-    speechFeedback: 'Finding your focus partner.',
-    description: 'Match with a co-op study partner'
-  },
-  {
-    action: 'COOP_ACTION',
-    actionType: 'SYNC_PARTNER_ROUTINE',
-    phrases: ['sync routine with partner', 'clone partner routine', 'sync with partner', 'import partner schedule'],
-    patterns: [/(?:sync|clone)\s+(?:routine\s+with\s+partner|partner\s+routine|partner\s+schedule)/i],
-    speechFeedback: 'Syncing partner routine.',
-    description: 'Sync and clone partner routine'
-  },
-  {
-    action: 'COOP_ACTION',
-    actionType: 'MUTE_COOP',
-    phrases: ['mute co op alerts', 'silence group', 'mute partner alerts', 'silence reformers'],
-    patterns: [/(?:mute|silence)\s+(?:co\s*op\s+alerts|group|partner\s+alerts|reformers)/i],
-    speechFeedback: 'Co-op alerts muted.',
-    description: 'Mute co-op group notifications'
-  },
-  {
-    action: 'SYSTEM_CONTROL',
-    actionType: 'FULLSCREEN_ENTER',
-    phrases: ['enter fullscreen', 'go fullscreen', 'enable fullscreen', 'maximize window'],
-    patterns: [/(?:enter|go|enable)\s+fullscreen|maximize\s+window/i],
-    speechFeedback: 'Fullscreen enabled.',
-    description: 'Enter browser fullscreen mode'
-  },
-  {
-    action: 'SYSTEM_CONTROL',
-    actionType: 'FULLSCREEN_EXIT',
-    phrases: ['exit fullscreen', 'leave fullscreen', 'disable fullscreen', 'unmaximize window'],
-    patterns: [/(?:exit|leave|disable)\s+fullscreen|unmaximize\s+window/i],
-    speechFeedback: 'Fullscreen disabled.',
-    description: 'Exit browser fullscreen mode'
-  },
-  {
-    action: 'SYSTEM_CONTROL',
-    actionType: 'TOGGLE_ZEN_MODE',
-    phrases: ['zen mode', 'toggle zen mode', 'distraction free mode', 'enable zen mode', 'turn on zen mode'],
-    patterns: [/(?:toggle\s+|enable\s+|turn\s+on\s+)?zen\s+mode|distraction\s+free\s+mode/i],
-    speechFeedback: 'Zen mode toggled.',
-    description: 'Toggle distraction-free zen mode'
-  },
-  {
-    action: 'ANALYTICS_ACTION',
-    actionType: 'SPEAK_INSIGHTS_SUMMARY',
-    phrases: ['read my insights summary', 'how did i do this week', 'weekly insights summary', 'read my summary', 'summarize my week'],
-    patterns: [/(?:read|show|tell\s+me)\s+(?:my\s+)?(?:insights\s+summary|weekly\s+summary)|how\s+did\s+i\s+do\s+this\s+week/i],
-    speechFeedback: 'Reading your weekly insights.',
-    description: 'Read weekly productivity summary'
-  },
-  // 9. Dismissal & System Controls
-  {
-    action: 'MODAL_DISMISS',
-    actionType: 'DISMISS',
-    phrases: ['close this', 'dismiss popup', 'dismiss modal', 'cancel', 'never mind', 'go back'],
-    patterns: [/^(?:close\s+this|dismiss\s+popup|dismiss\s+modal|cancel|never\s+mind|go\s+back|dismiss|close)$/i],
-    speechFeedback: 'Dismissed.',
-    description: 'Dismiss HUD or modal'
-  }
+  flexCmd('NAVIGATE', ['home', 'go home', 'open home', 'take me home', 'dashboard', 'main screen', 'back to dashboard'], [/^(?:(?:go\s+to\s+|open\s+|take\s+me\s+to\s+)?(?:home|dashboard|homescreen|main\s+screen)|home)$/i], 'Opening dashboard.', 'Jump to the main dashboard', { targetRoute: '/' }),
+  flexCmd('NAVIGATE', ['routine', 'open routine', 'my routine', 'show my routine', "today's schedule", 'schedule', 'check routine', 'view routine', 'planner'], [/^(?:(?:open|show|go\s+to|view|check)\s+)?(?:my\s+)?(?:routine|schedule|today'?s\s+schedule|planner)$/i], 'Here is your routine.', 'View daily routine schedule', { targetRoute: '/routine' }),
+  flexCmd('NAVIGATE', ['reformers', 'go to reformers', 'open reformers', 'open reformer league', 'show reformers', 'the league', 'community', 'community page'], [/^(?:(?:open|show|go\s+to|view|check)\s+)?(?:the\s+)?(?:reformer(?:s)?(?:\s+league)?|community(?:\s+page)?|league)$/i], 'Opening Reformers League.', 'Enter Reformers League', { targetRoute: '/reformers' }),
+  flexCmd('NAVIGATE', ['rewards', 'open rewards', 'show achievement center', 'view my coins', 'check wallet', 'wallet', 'achievements', 'open achievements'], [/^(?:(?:open|show|go\s+to|view|check)\s+)?(?:my\s+)?(?:rewards|achievement(?:s)?(?:\s+center)?|wallet|coins|store)$/i], 'Opening Achievement Center.', 'Achievement and rewards center', { targetRoute: '/rewards' }),
+  flexCmd('NAVIGATE', ['logbook', 'open logbook', 'task log', 'open task log', 'log book', 'open log book', 'task logbook', 'open task logbook', 'show logbook', 'view logbook', 'history', 'task history', 'view insights', 'task analytics', 'open history', 'my logbook'], [/^(?:(?:open|show|go\s+to|view|check)\s+)?(?:my\s+)?(?:log\s*book|task\s*log(?:\s*book)?|task\s*history|history|insights|analytics)$/i], 'Opening Task Log Book.', 'Analytics & task log book', { targetRoute: '/logbook' }),
+  flexCmd('NAVIGATE', ['settings', 'open settings', 'preferences', 'system settings', 'app config'], [/^(?:(?:open|show|go\s+to|view|check)\s+)?(?:settings|preferences|system\s+settings|app\s+config)$/i], 'Opening settings.', 'App settings and preferences', { targetRoute: '/settings' }),
+  flexCmd('TIMER_START', ['start timer', 'begin task', 'start the clock', "let's go", 'run timer', 'start now'], [/^(?:start|run|begin)\s+(?:the\s+)?(?:timer|clock|now|task)$/i, /^let'?s\s+go$/i], 'Timer started.', 'Start active countdown timer', { actionType: 'START' }),
+  flexCmd('TIMER_PAUSE', ['pause timer', 'pause the clock', 'hold on', 'wait a sec', 'take a pause', 'freeze timer'], [/^(?:pause|hold\s+on|wait\s+a\s+sec|take\s+a\s+pause|freeze\s+timer)/i], 'Timer paused.', 'Pause active timer', { actionType: 'PAUSE' }),
+  flexCmd('TIMER_RESUME', ['resume timer', 'unpause', 'keep going', 'continue session', 'back to work'], [/^(?:resume|unpause|keep\s+going|continue|back\s+to\s+work)/i], 'Resuming timer.', 'Resume active timer', { actionType: 'RESUME' }),
+  flexCmd('TIMER_STOP', ['stop timer', 'end task', 'finish task', 'mark complete', 'wrap it up', 'task done'], [/^(?:stop\s+timer|end\s+task|finish\s+task|mark\s+complete|wrap\s+it\s+up|task\s+done)$/i], 'Task completed. Great work!', 'Complete active task', { actionType: 'COMPLETE' }),
+  flexCmd('TIMER_STOP', ['cancel timer', 'abort task', 'reset timer', 'discard clock', 'stop without saving'], [/^(?:cancel\s+timer|abort\s+task|reset\s+timer|discard\s+clock|stop\s+without\s+saving)$/i], 'Timer reset.', 'Abort / reset active timer', { actionType: 'ABORT' }),
+  flexCmd('TIMER_EXTEND', ['add 5 minutes', 'give me 5 more minutes', 'extend by 5', '5 more minutes'], [/(?:add|give\s+me|extend(?:\s+timer)?(?:\s+by)?)\s*5(?:\s+more)?\s*min/i], 'Added 5 minutes.', 'Extend timer by 5 minutes', { actionType: 'EXTEND', durationMinutes: 5, extendMinutes: 5 }),
+  flexCmd('TIMER_EXTEND', ['add 10 minutes', 'give me 10 more minutes', 'extend timer by 10', '10 more minutes'], [/(?:add|give\s+me|extend(?:\s+timer)?(?:\s+by)?)\s*10(?:\s+more)?\s*min/i], 'Added 10 minutes.', 'Extend timer by 10 minutes', { actionType: 'EXTEND', durationMinutes: 10, extendMinutes: 10 }),
+  flexCmd('TIMER_SET_INTERVAL', ['remind me every 5 minutes', 'set interval 5 minutes', 'alert every 5 mins', '5 minute chimes'], [/(?:remind\s+me\s+every|set\s+interval(?:\s+to)?|alert\s+every)\s*5\s*min/i], 'Interval set to 5 minutes.', 'Set 5 minute interval alerts', { actionType: 'SET_INTERVAL', durationMinutes: 5, intervalMinutes: 5 }),
+  flexCmd('TIMER_SET_INTERVAL', ['remind me every 10 minutes', 'set interval 10 minutes', 'alert every 10 mins', '10 minute interval'], [/(?:remind\s+me\s+every|set\s+interval(?:\s+to)?|alert\s+every)\s*10\s*min/i], 'Interval set to 10 minutes.', 'Set 10 minute interval alerts', { actionType: 'SET_INTERVAL', durationMinutes: 10, intervalMinutes: 10 }),
+  flexCmd('TASK_CREATE', ['start deep breathing', 'deep breathing 1 minute', 'deep breathing in 30 seconds', 'box breathing 4 minutes', 'breathe in and out'], [/(?:start|begin|do)?\s*(?:deep\s+)?breath(?:ing|e)?(?:\s+session|\s+exercise)?(?:\s+in|\s+for|\s+of)?\s*(\d+(?:\.\d+)?| half )?\s*(?:sec|second|seconds|s|min|minute|minutes|m)?/i, /(\d+(?:\.\d+)?)\s*(?:sec|second|seconds|s|min|minute|minutes|m)?\s*(?:of\s+)?(?:deep\s+)?breath(?:ing|e)?/i, /box\s+breathing\s*(\d+)?/i, /oxygenation\s+session/i], 'Starting 4 minutes of deep breathing oxygenation. Breathe easy.', 'Deep breathing oxygenation timer', { taskName: 'Deep Breathing', category: 'Meditation', durationMinutes: 4, coinsAwarded: 30 }),
+  flexCmd('TASK_CREATE', ['start meditation', 'meditate for 10 minutes', 'begin mindfulness', '10 minute meditation'], [/(?:start|begin|do)?\s*meditat(?:ion|e)(?:\s+in|\s+for|\s+of)?\s*(\d+(?:\.\d+)?| half )?\s*(?:sec|second|seconds|s|min|minute|minutes|m)?/i, /(\d+(?:\.\d+)?)\s*(?:sec|second|seconds|s|min|minute|minutes|m)?\s*(?:of\s+)?meditat(?:ion|e)/i, /begin\s+mindfulness/i], 'Starting 10-minute meditation.', 'Mindfulness meditation session', { taskName: 'Meditation', category: 'Meditation', durationMinutes: 10, coinsAwarded: 30 }),
+  flexCmd('TASK_CREATE', ['start visualization', '10 minutes vision review', 'mental rehearsal', 'visualize goals'], [/(?:start|begin|do)?\s*visualiz(?:ation|e)(?:\s+in|\s+for|\s+of)?\s*(\d+(?:\.\d+)?| half )?\s*(?:sec|second|seconds|s|min|minute|minutes|m)?/i, /vision\s+review/i, /mental\s+rehearsal/i], 'Starting visualization block.', 'Mental rehearsal visualization', { taskName: 'Visualization', category: 'Productivity', durationMinutes: 10, coinsAwarded: 30 }),
+  flexCmd('TASK_CREATE', ['start workout', 'exercise for 20 minutes', 'morning physical warmup', 'start gym session'], [/(?:start|begin|do)?\s*(?:workout|exercise|gym|physical\s+warmup)(?:\s+in|\s+for|\s+of)?\s*(\d+(?:\.\d+)?| half )?\s*(?:sec|second|seconds|s|min|minute|minutes|m)?/i, /(\d+(?:\.\d+)?)\s*(?:sec|second|seconds|s|min|minute|minutes|m)?\s*(?:of\s+)?(?:workout|exercise)/i], 'Starting 20-minute workout.', 'Physical workout and movement', { taskName: 'Workout', category: 'Fitness', durationMinutes: 20, coinsAwarded: 40 }),
+  flexCmd('TASK_CREATE', ['start reading', 'read positive 15 minutes', 'wisdom reading', 'book time'], [/(?:start|begin|do)?\s*(?:reading|read\s+book|wisdom\s+reading|read\s+positive)(?:\s+in|\s+for|\s+of)?\s*(\d+(?:\.\d+)?| half )?\s*(?:sec|second|seconds|s|min|minute|minutes|m)?/i, /book\s+time/i], 'Starting reading session.', 'Wisdom & positive reading', { taskName: 'Reading', category: 'Creativity', durationMinutes: 15, coinsAwarded: 30 }),
+  flexCmd('TASK_CREATE', ['start scribing', 'journal for 10 minutes', 'write diary', 'evening intention journaling'], [/(?:start|begin|do)?\s*(?:scribing|journaling|journal|write\s+diary)(?:\s+in|\s+for|\s+of)?\s*(\d+(?:\.\d+)?| half )?\s*(?:sec|second|seconds|s|min|minute|minutes|m)?/i], 'Starting scribing session.', 'Daily intention scribing & journaling', { taskName: 'Scribing', category: 'Creativity', durationMinutes: 10, coinsAwarded: 30 }),
+  flexCmd('TASK_CREATE', ['start deep work', 'code for 45 minutes', 'focus block 30 minutes', 'engineering sprint'], [/(?:start|begin|do)?\s*(?:deep\s+work|coding|focus\s+block|engineering\s+sprint)(?:\s+in|\s+for|\s+of)?\s*(\d+(?:\.\d+)?| half )?\s*(?:sec|second|seconds|s|min|minute|minutes|m)?/i], 'Starting deep work sprint.', 'Deep work focus sprint', { taskName: 'Deep Work', category: 'Productivity', durationMinutes: 45, coinsAwarded: 50 }),
+  flexCmd('TASK_CREATE', ['drink a glass of water', 'drink glass of water', 'drink water', 'drink water timer', 'drink some water', 'have a glass of water', 'get a glass of water', 'hydrate', 'water break', 'hydration break', 'time to drink water'], [/(?:start|begin|do|let'?s|i\s+want\s+to|time\s+to|need\s+to)?\s*(?:drink(?:\s+a|\s+some)?(?:\s+glass\s+of|\s+cup\s+of)?\s+water|have\s+a\s+glass\s+of\s+water|get\s+a\s+glass\s+of\s+water|glass\s+of\s+water|hydrate|water\s+break|hydration\s+break)(?:\s+timer|\s+in|\s+for|\s+of)?\s*(\d+(?:\.\d+)?| half )?\s*(?:sec|second|seconds|s|min|minute|minutes|m)?/i], 'Starting 1-minute water break.', 'Hydration break timer (1 minute)', { taskName: 'Drink a Glass of Water', category: 'Hydration', durationMinutes: 1, coinsAwarded: 30 }),
+  flexCmd('TASK_CREATE', ['clean workspace', 'make my bed', 'set the bed', 'set work table', 'desk tidy 5 minutes'], [/(?:start|begin|do)?\s*(?:clean\s+workspace|tidy\s+desk|make\s+(?:my\s+)?bed|set\s+(?:the\s+)?bed|set\s+work\s+table)(?:\s+in|\s+for|\s+of)?\s*(\d+(?:\.\d+)?| half )?\s*(?:sec|second|seconds|s|min|minute|minutes|m)?/i], 'Starting workspace hygiene.', 'Workspace hygiene & environment setup', { taskName: 'Clean Workspace', category: 'Hygiene', durationMinutes: 5, coinsAwarded: 25 }),
+  flexCmd('TASK_CREATE', ['eye strain exercise', 'take eye strain break', '20-20-20 eye rest', 'rest my eyes', 'eye exercise'], [/(?:start|begin|do|take)?\s*(?:eye\s+strain(?:\s+exercise|\s+break)?|20-20-20\s+eye\s+rest|rest\s+(?:my\s+)?eyes|eye\s+exercise)(?:\s+in|\s+for|\s+of)?\s*(\d+(?:\.\d+)?| half )?\s*(?:sec|second|seconds|s|min|minute|minutes|m)?/i], 'Starting 2-minute eye exercise.', 'Eye strain relief & 20-20-20 exercise', { taskName: 'Eye Strain Exercise', category: 'Hygiene', durationMinutes: 2, coinsAwarded: 35 }),
+  flexCmd('TASK_LOG_QUICK', ['log water', 'drank a glass of water', 'finished my water', 'water logged'], [/^(?:i\s+)?(?:already\s+)?(?:drank|logged|finished)\s+(?:a\s+)?(?:glass\s+of\s+)?(?:water|hydration)$/i, /^(?:water|hydration)\s+(?:logged|done|checked|finished)$/i], 'Logged. Plus 15 coins!', 'Instant water logging', { category: 'Hydration', coinsAwarded: 15, earnedCoins: 15 }),
+  flexCmd('TASK_LOG_QUICK', ['bed made', 'made my bed', 'table cleaned', 'desk organized'], [/^(?:i\s+)?(?:already\s+)?(?:made\s+(?:my\s+)?bed|table\s+cleaned|desk\s+organized)$/i, /^(?:bed\s+made|bed\s+done)$/i], 'Logged. Plus 15 coins!', 'Instant domestic hygiene logging', { category: 'Hygiene', coinsAwarded: 15, earnedCoins: 15 }),
+  flexCmd('TASK_LOG_QUICK', ['quick stretch done', 'finished pushups', 'completed 10 squats'], [/^(?:i\s+)?(?:already\s+)?(?:quick\s+stretch\s+done|finished\s+pushups|completed\s+10\s+squats)$/i, /^(?:stretch|pushups|squats)\s+(?:done|completed|logged)$/i], 'Fitness logged. Plus 40 coins!', 'Instant fitness logging', { category: 'Fitness', coinsAwarded: 40, earnedCoins: 40 }),
+  flexCmd('COOP_ACTION', ['invite co reformer', 'start partner session', 'invite duet partner', 'co op with partner'], [/(?:invite|start)\s+(?:co\s*reformer|partner\s+session|duet\s+partner|co\s*op\s+with\s+partner)/i], 'Invitation sent.', 'Invite co-reformer duet partner', { actionType: 'INVITE_PARTNER', coopAction: 'invite' }),
+  flexCmd('COOP_ACTION', ['coach start group sprint', 'start class timer', 'run co op timer for all', 'start group test'], [/(?:coach\s+)?(?:start\s+group\s+sprint|start\s+class\s+timer|run\s+co\s*op\s+timer\s+for\s+all|start\s+group\s+test)/i], 'Group sprint started.', 'Broadcast start group sprint', { actionType: 'BROADCAST_START', coopAction: 'start_sprint' }),
+  flexCmd('COOP_ACTION', ['coach pause group timer', 'pause class session', 'pause group clock'], [/(?:coach\s+)?(?:pause\s+group\s+timer|pause\s+class\s+session|pause\s+group\s+clock)/i], 'Group timer paused.', 'Broadcast pause group sprint', { actionType: 'BROADCAST_PAUSE', coopAction: 'pause_group' }),
+  flexCmd('REWARDS_ACTION', ['redeem payout', 'withdraw cash', 'claim direct payout', 'cash out my coins', 'claim 10 rupees'], [/(?:redeem\s+payout|withdraw\s+cash|claim\s+direct\s+payout|cash\s+out\s+my\s+coins|claim\s+10\s+rupees)/i], 'Opening payout window.', 'Redeem direct cash payout', { actionType: 'REDEEM_UPI', rewardsAction: 'redeem' }),
+  flexCmd('REWARDS_ACTION', ['pin certificate', 'feature my certificate', 'pin to profile', 'pin achievement'], [/(?:pin\s+certificate|feature\s+my\s+certificate|pin\s+to\s+profile|pin\s+achievement)/i], 'Certificate pinned to profile.', 'Pin certificate to profile', { actionType: 'PIN_CERTIFICATE', rewardsAction: 'pin_certificate' }),
+  flexCmd('REWARDS_ACTION', ['check coin balance', 'how many coins do I have', 'my wallet balance', 'check balance'], [/(?:check\s+coin\s+balance|how\s+many\s+coins\s+do\s+i\s+have|my\s+wallet\s+balance|check\s+balance)/i], 'Checking your coin balance.', 'Check coin balance', { actionType: 'CHECK_BALANCE', rewardsAction: 'check_balance' }),
+  flexCmd('SENSOR_ENVIRONMENT_TOGGLE', ['turn on eye tracking', 'enable gaze control', 'hands free mode on', 'start eye sensor'], [/(?:turn\s+on\s+eye\s+tracking|enable\s+gaze\s+control|hands\s+free\s+mode\s+on|start\s+eye\s+sensor)/i], 'Gaze control active.', 'Turn on eye tracking', { actionType: 'TOGGLE_EYE_TRACKING_ON', sensorType: 'eye_tracking', sensorState: 'on' }),
+  flexCmd('SENSOR_ENVIRONMENT_TOGGLE', ['turn off eye tracking', 'disable gaze control', 'exit hands free'], [/(?:turn\s+off\s+eye\s+tracking|disable\s+gaze\s+control|exit\s+hands\s+free)/i], 'Gaze control disabled.', 'Turn off eye tracking', { actionType: 'TOGGLE_EYE_TRACKING_OFF', sensorType: 'eye_tracking', sensorState: 'off' }),
+  flexCmd('SENSOR_ENVIRONMENT_TOGGLE', ['turn on water sounds', 'play pouring audio', 'enable ambient sound'], [/(?:turn\s+on\s+water\s+sounds|play\s+pouring\s+audio|enable\s+ambient\s+sound)/i], 'Water sounds enabled.', 'Turn on water soundscape', { actionType: 'AUDIO_WATER_ON', sensorType: 'water_sounds', sensorState: 'on' }),
+  flexCmd('SENSOR_ENVIRONMENT_TOGGLE', ['mute sounds', 'turn off audio', 'silent mode'], [/(?:mute\s+sounds|turn\s+off\s+audio|silent\s+mode)/i], 'Audio muted.', 'Mute sounds', { actionType: 'AUDIO_MUTE', sensorType: 'ambient_noise', sensorState: 'off' }),
+  flexCmd('SENSOR_ENVIRONMENT_TOGGLE', ['enable breathing chimes', 'turn on breathing sounds', 'play chimes'], [/(?:enable\s+breathing\s+chimes|turn\s+on\s+breathing\s+sounds|play\s+chimes)/i], 'Breathing chimes active.', 'Enable breathing chimes', { actionType: 'AUDIO_BREATHE_ON', sensorType: 'ambient_noise', sensorState: 'on' }),
+  flexCmd('TIMER_MULTIPLY', ['double the time', 'double timer', 'double duration', 'multiply timer by two', 'double the timer'], [/^(?:double(?:\s+the)?\s+(?:timer|time|duration)|multiply\s+timer\s+by\s+(?:two|2))$/i], 'Timer duration doubled.', 'Double the current timer duration', { actionType: 'DOUBLE', factor: 2 }),
+  flexCmd('TIMER_EXTEND', ['add 2 minutes', 'two more minutes', 'extend by 2 minutes', 'give me 2 minutes'], [/^(?:add|extend(?:\s+by)?|give\s+me)\s*2(?:\s+more)?\s*min/i, /^two\s+more\s+minutes$/i], 'Added 2 minutes.', 'Extend timer by 2 minutes', { actionType: 'EXTEND', durationMinutes: 2, additionalMinutes: 2 }),
+  flexCmd('TIMER_EXTEND', ['add 30 minutes', 'half hour more', 'extend by half hour', 'give me 30 minutes'], [/^(?:add|extend(?:\s+by)?|give\s+me)\s*30(?:\s+more)?\s*min/i, /^(?:half\s+an?\s+hour\s+more|add\s+half\s+an?\s+hour)$/i], 'Added 30 minutes.', 'Extend timer by 30 minutes', { actionType: 'EXTEND', durationMinutes: 30, additionalMinutes: 30 }),
+  flexCmd('TASK_CREATE', ['start pomodoro', '25 minute pomodoro', 'pomodoro sprint', 'begin pomodoro', 'do a pomodoro'], [/^(?:start|begin|do\s+a)?\s*(?:25\s*min(?:ute)?\s*)?pomodoro(?:\s+sprint|\s+session)?$/i], 'Starting 25-minute Pomodoro.', '25-minute Pomodoro focus block', { taskName: 'Pomodoro', category: 'Productivity', durationMinutes: 25, coinsAwarded: 50 }),
+  flexCmd('TASK_CREATE', ['start 50 10 sprint', '50 minute flow block', 'extended pomodoro', '50 minute sprint', 'start flow block'], [/^(?:start|begin)?\s*50(?:\s*\/?\s*10)?\s*(?:min(?:ute)?\s*)?(?:sprint|flow\s+block|focus\s+block)$/i], 'Starting 50-minute focus block.', '50-minute flow sprint', { taskName: '50/10 Flow Block', category: 'Productivity', durationMinutes: 50, coinsAwarded: 50 }),
+  flexCmd('TASK_CREATE', ['take a 5 minute break', 'short break', '5 minute rest', 'quick break', '5 minute break'], [/^(?:take\s+a\s+)?(?:5\s*min(?:ute)?\s*)?(?:short\s+break|quick\s+break|5\s*min(?:ute)?\s*rest)$/i], 'Starting 5-minute break.', '5-minute short break', { taskName: 'Short Break', category: 'Meditation', durationMinutes: 5, coinsAwarded: 15 }),
+  flexCmd('TASK_CREATE', ['take a 15 minute break', 'long break', 'recharge 15 minutes', '15 minute rest'], [/^(?:take\s+a\s+)?(?:15\s*min(?:ute)?\s*)?(?:long\s+break|recharge|15\s*min(?:ute)?\s*rest)$/i], 'Starting 15-minute break.', '15-minute long recharge break', { taskName: 'Long Break', category: 'Meditation', durationMinutes: 15, coinsAwarded: 15 }),
+  flexCmd('TASK_CREATE', ['start coding session', 'debug code 45 minutes', 'software sprint', 'programming session'], [/^(?:start\s+)?(?:coding\s+session|debug\s+code(?:\s+45\s*min)?|software\s+sprint|programming\s+session)$/i], 'Starting 45-minute coding sprint.', '45-minute software coding sprint', { taskName: 'Coding Session', category: 'Productivity', durationMinutes: 45, coinsAwarded: 50 }),
+  flexCmd('TASK_CREATE', ['start research block', 'deep research 30 minutes', 'literature review', 'academic research'], [/^(?:start\s+)?(?:deep\s+)?research(?:\s+block|\s+session)?(?:\s+30\s*min)?$/i, /^literature\s+review$/i], 'Starting 30-minute research block.', '30-minute research block', { taskName: 'Deep Research', category: 'Productivity', durationMinutes: 30, coinsAwarded: 50 }),
+  flexCmd('TASK_CREATE', ['start exam prep', 'revision session 40 minutes', 'study for test', 'exam revision'], [/^(?:start\s+)?(?:exam\s+prep|revision\s+session(?:\s+40\s*min)?|study\s+for\s+test|exam\s+revision)$/i], 'Starting 40-minute study session.', '40-minute exam prep session', { taskName: 'Exam Prep', category: 'Productivity', durationMinutes: 40, coinsAwarded: 50 }),
+  flexCmd('TASK_CREATE', ['brainstorming session', 'ideation 15 minutes', 'mind mapping', 'start brainstorming'], [/^(?:start\s+)?(?:brainstorming(?:\s+session)?|ideation(?:\s+15\s*min)?|mind\s+mapping)$/i], 'Starting 15-minute brainstorm.', '15-minute brainstorming session', { taskName: 'Brainstorming', category: 'Creativity', durationMinutes: 15, coinsAwarded: 30 }),
+  flexCmd('TASK_LOG_QUICK', ['posture check', 'fix my posture', 'ergonomic reset', 'straighten back', 'align posture'], [/^(?:posture\s+check|fix\s+(?:my\s+)?posture|ergonomic\s+reset|straighten\s+back|align\s+posture)$/i], 'Posture check logged. Sit tall!', 'Ergonomic posture check', { taskName: 'Posture Check', category: 'Fitness', durationMinutes: 1, coinsAwarded: 15 }),
+  flexCmd('TASK_LOG_QUICK', ['standing desk mode', 'stand up and work', 'standing mode on', 'switch to standing desk'], [/^(?:standing\s+desk(?:\s+mode)?|stand\s+up\s+and\s+work|switch\s+to\s+standing\s+desk)$/i], 'Standing mode logged!', 'Standing desk mode', { taskName: 'Standing Desk', category: 'Fitness', durationMinutes: 1, coinsAwarded: 15 }),
+  flexCmd('TASK_CREATE', ['power nap 20 minutes', 'start 20 minute nap', 'quick nap', 'take a power nap', 'nap for 20 minutes'], [/^(?:take\s+a\s+|start\s+)?(?:power\s+)?nap(?:\s+for|\s+in)?\s*(\d+)?\s*min(?:utes?)?$/i, /^quick\s+nap$/i], 'Starting 20-minute power nap.', '20-minute power nap', { taskName: 'Power Nap', category: 'Meditation', durationMinutes: 20, coinsAwarded: 30 }),
+  flexCmd('TASK_CREATE', ['neck and shoulder stretch', '5 minute desk stretch', 'desk stretch', 'shoulder stretch', 'office stretch'], [/^(?:start\s+|do\s+)?(?:5\s*min(?:ute)?\s*)?(?:neck\s+and\s+shoulder|desk|office)\s+stretch$/i], 'Starting 5-minute desk stretch.', '5-minute desk stretch', { taskName: 'Desk Stretch', category: 'Fitness', durationMinutes: 5, coinsAwarded: 40 }),
+  flexCmd('TASK_CREATE', ['evening walk 20 minutes', 'go for a walk', 'morning walk', 'walk 20 minutes', 'take a walk'], [/^(?:go\s+for\s+a|take\s+a|start\s+)?(?:evening|morning|brisk)?\s*walk(?:\s+for|\s+in)?\s*(\d+)?\s*min(?:utes?)?$/i], 'Starting 20-minute walk.', '20-minute brisk walk', { taskName: 'Brisk Walk', category: 'Fitness', durationMinutes: 20, coinsAwarded: 40 }),
+  flexCmd('TASK_LOG_QUICK', ['logged healthy meal', 'ate clean lunch', 'nutrition check', 'log healthy meal', 'clean breakfast logged'], [/^(?:log(?:ged)?\s+healthy\s+meal|ate\s+clean(?:\s+lunch|\s+breakfast|\s+dinner)?|nutrition\s+check)$/i], 'Healthy meal logged!', 'Log nutritious meal', { taskName: 'Healthy Meal', category: 'Hygiene', durationMinutes: 1, coinsAwarded: 15 }),
+  flexCmd('ROUTINE_CONTROL', ['tune my routine', 'open routine tuner', 'customize my schedule', 'launch schedule wizard', 'tune schedule'], [/(?:tune|customize)\s+(?:my\s+)?(?:routine|schedule)|(?:open|launch)\s+(?:routine\s+tuner|schedule\s+wizard)/i], 'Opening Routine Tuner.', 'Launch routine tuner wizard', { actionType: 'OPEN_TUNER_WIZARD' }),
+  flexCmd('ROUTINE_CONTROL', ['export my routine', 'download dm file', 'save routine to device', 'export dm file', 'download routine'], [/(?:export|download|save)\s+(?:my\s+)?(?:routine|dm\s+file|schedule)(?:\s+to\s+device)?/i], 'Exporting your .dm routine.', 'Export routine as .dm file', { actionType: 'EXPORT_DM_FILE' }),
+  flexCmd('ROUTINE_CONTROL', ['import routine file', 'load dm file', 'import dm file', 'open routine file', 'upload dm file'], [/(?:import|load|upload|open)\s+(?:routine\s+file|dm\s+file)/i], 'Opening routine file importer.', 'Import routine from .dm file', { actionType: 'IMPORT_DM_FILE' }),
+  flexCmd('ROUTINE_CONTROL', ['share my routine', 'publish routine to reformers', 'share routine with reformers', 'publish schedule'], [/(?:share|publish)\s+(?:my\s+)?(?:routine|schedule)(?:\s+(?:to|with)\s+reformers)?/i], 'Sharing routine with Reformers.', 'Publish routine to Reformers community', { actionType: 'SHARE_ROUTINE_COMMUNITY' }),
+  flexCmd('ROUTINE_CONTROL', ['switch to smart weave', 'enable jev smart weave', 'activate smart weave', 'smart weave schedule'], [/(?:switch\s+to|enable|activate)\s+(?:jev\s+)?smart\s+weave/i], 'Smart Weave schedule active.', 'Activate smart weave schedule', { actionType: 'WRAPPER_SMART_WEAVE' }),
+  flexCmd('COOP_ACTION', ['find focus partner', 'match me with a reformer', 'smart partner match', 'match focus partner', 'find co op partner'], [/(?:find|match)(?:\s+me)?\s+(?:with\s+)?(?:a\s+)?(?:focus\s+partner|reformer|co\s*op\s+partner)|smart\s+partner\s+match/i], 'Finding your focus partner.', 'Match with a co-op study partner', { actionType: 'FIND_MATCH' }),
+  flexCmd('COOP_ACTION', ['sync routine with partner', 'clone partner routine', 'sync with partner', 'import partner schedule'], [/(?:sync|clone)\s+(?:routine\s+with\s+partner|partner\s+routine|partner\s+schedule)/i], 'Syncing partner routine.', 'Sync and clone partner routine', { actionType: 'SYNC_PARTNER_ROUTINE' }),
+  flexCmd('COOP_ACTION', ['mute co op alerts', 'silence group', 'mute partner alerts', 'silence reformers'], [/(?:mute|silence)\s+(?:co\s*op\s+alerts|group|partner\s+alerts|reformers)/i], 'Co-op alerts muted.', 'Mute co-op group notifications', { actionType: 'MUTE_COOP' }),
+  flexCmd('SYSTEM_CONTROL', ['enter fullscreen', 'go fullscreen', 'enable fullscreen', 'maximize window'], [/(?:enter|go|enable)\s+fullscreen|maximize\s+window/i], 'Fullscreen enabled.', 'Enter browser fullscreen mode', { actionType: 'FULLSCREEN_ENTER' }),
+  flexCmd('SYSTEM_CONTROL', ['exit fullscreen', 'leave fullscreen', 'disable fullscreen', 'unmaximize window'], [/(?:exit|leave|disable)\s+fullscreen|unmaximize\s+window/i], 'Fullscreen disabled.', 'Exit browser fullscreen mode', { actionType: 'FULLSCREEN_EXIT' }),
+  flexCmd('SYSTEM_CONTROL', ['zen mode', 'toggle zen mode', 'distraction free mode', 'enable zen mode', 'turn on zen mode'], [/(?:toggle\s+|enable\s+|turn\s+on\s+)?zen\s+mode|distraction\s+free\s+mode/i], 'Zen mode toggled.', 'Toggle distraction-free zen mode', { actionType: 'TOGGLE_ZEN_MODE' }),
+  flexCmd('ANALYTICS_ACTION', ['read my insights summary', 'how did i do this week', 'weekly insights summary', 'read my summary', 'summarize my week'], [/(?:read|show|tell\s+me)\s+(?:my\s+)?(?:insights\s+summary|weekly\s+summary)|how\s+did\s+i\s+do\s+this\s+week/i], 'Reading your weekly insights.', 'Read weekly productivity summary', { actionType: 'SPEAK_INSIGHTS_SUMMARY' }),
+  flexCmd('MODAL_DISMISS', ['close this', 'dismiss popup', 'dismiss modal', 'cancel', 'never mind', 'go back'], [/^(?:close\s+this|dismiss\s+popup|dismiss\s+modal|cancel|never\s+mind|go\s+back|dismiss|close)$/i], 'Dismissed.', 'Dismiss HUD or modal', { actionType: 'DISMISS' }),
 ];
 
 export const VOICE_COMMAND_DICTIONARY: CommandDefinition[] = [
@@ -1159,23 +507,26 @@ export function toTitleCaseLocal(str: string): string {
  * Tier 1 Zero-Latency Local Dictionary & Regex Matcher (0ms execution on client).
  * Returns a strongly-typed VoiceIntentPayload if an exact phrase or canonical regex matches, else null.
  */
-export function matchLocalVoiceCommand(transcript: string): import('@/types/voice').VoiceIntentPayload | null {
+export function matchLocalVoiceCommand(
+  transcript: string,
+  options: { matchPrefixSuffix?: boolean } = {}
+): VoiceIntentPayload | null {
   const norm = normalizeVoiceSpeech(transcript);
   if (!norm) return null;
 
+  const { matchPrefixSuffix = false } = options;
   const extracted = extractVoiceDuration(norm);
   const hasDuration = extracted.durationSeconds !== undefined || extracted.durationMinutes !== undefined;
+  const isMatch = (nu: string) => norm === nu || (matchPrefixSuffix && (norm.startsWith(nu) || norm.endsWith(nu)));
 
   // 1. Exact or prefix/suffix utterance match against JEV_VOICE_DATASET
   for (const record of JEV_VOICE_DATASET) {
-    const matchedUtterance = record.utterances.some((u) => {
-      const nu = normalizeVoiceSpeech(u);
-      return norm === nu;
-    });
+    const isExact = record.utterances.some((u) => norm === normalizeVoiceSpeech(u));
+    const matchedUtterance = isExact || (matchPrefixSuffix && record.utterances.some((u) => isMatch(normalizeVoiceSpeech(u))));
 
     if (record.intent === 'TASK_LOG_QUICK') {
       if (hasDuration) continue;
-      if (!matchedUtterance && /^(?:drink|make|do|start|begin|take|perform|set)\b/i.test(norm)) continue;
+      if (!isExact && /^(?:drink|make|do|start|begin|take|perform|set)\b/i.test(norm)) continue;
     }
 
     if (matchedUtterance) {
@@ -1200,6 +551,14 @@ export function matchLocalVoiceCommand(transcript: string): import('@/types/voic
         taskName = toTitleCaseLocal(record.utterances[0]);
       }
 
+      let speechFeedback = record.speechFeedback;
+      if (matchPrefixSuffix && hasDuration && (record.intent === 'TASK_CREATE' || record.intent === 'TIMER_START')) {
+        const durLabel = finalSeconds && finalSeconds < 60
+          ? `${finalSeconds} seconds`
+          : finalMinutes === 1 ? '1 minute' : `${finalMinutes} minutes`;
+        speechFeedback = `Starting ${durLabel} ${taskName || 'timer'}.`;
+      }
+
       return {
         taskId: record.taskId,
         domainGroup: record.domainGroup,
@@ -1218,7 +577,7 @@ export function matchLocalVoiceCommand(transcript: string): import('@/types/voic
         additionalMinutes: record.additionalMinutes,
         sensorType: record.sensorType,
         sensorState: record.sensorState,
-        speechFeedback: record.speechFeedback,
+        speechFeedback,
         confidence: 0.99,
       };
     }
@@ -1227,6 +586,7 @@ export function matchLocalVoiceCommand(transcript: string): import('@/types/voic
   // 2. Match against VOICE_COMMAND_DICTIONARY phrases & regex patterns
   for (const cmd of VOICE_COMMAND_DICTIONARY) {
     const isExactPhrase = cmd.phrases.some((p) => normalizeVoiceSpeech(p) === norm);
+    const isPhraseMatch = isExactPhrase || (matchPrefixSuffix && cmd.phrases.some((p) => isMatch(normalizeVoiceSpeech(p))));
 
     if (cmd.action === 'TASK_LOG_QUICK') {
       if (hasDuration) continue;
@@ -1245,7 +605,7 @@ export function matchLocalVoiceCommand(transcript: string): import('@/types/voic
       }
     }
 
-    if (isExactPhrase || isPatternMatch) {
+    if (isPhraseMatch || isPatternMatch) {
       let durationMinutes =
         extracted.durationMinutes !== undefined ? extracted.durationMinutes : cmd.durationMinutes;
       let durationSeconds =
@@ -1289,7 +649,7 @@ export function matchLocalVoiceCommand(transcript: string): import('@/types/voic
         sensorType: cmd.sensorType,
         sensorState: cmd.sensorState,
         speechFeedback: feedback,
-        confidence: 0.98,
+        confidence: matchPrefixSuffix ? 0.95 : 0.98,
       };
     }
   }
@@ -1297,54 +657,33 @@ export function matchLocalVoiceCommand(transcript: string): import('@/types/voic
   return null;
 }
 
-/**
- * Computes Levenshtein edit distance between two strings.
- */
-export function computeLevenshteinDistance(a: string, b: string): number {
-  const wasmDist = wasmLevenshteinDistance(a, b);
-  if (wasmDist !== null) return wasmDist;
-
-  const m = a.length, n = b.length;
-  if (m === 0) return n;
-  if (n === 0) return m;
-  const d = Array.from({ length: m + 1 }, () => new Array(n + 1).fill(0));
-  for (let i = 0; i <= m; i++) d[i][0] = i;
-  for (let j = 0; j <= n; j++) d[0][j] = j;
-  for (let i = 1; i <= m; i++) {
-    for (let j = 1; j <= n; j++) {
-      const cost = a[i - 1] === b[j - 1] ? 0 : 1;
-      d[i][j] = Math.min(d[i - 1][j] + 1, d[i][j - 1] + 1, d[i - 1][j - 1] + cost);
-    }
-  }
-  return d[m][n];
+export function buildUserTaskTimerIntent(
+  task: { name: string; duration?: number; category?: string },
+  extracted: { durationMinutes?: number; durationSeconds?: number },
+  confidence: number,
+  action: 'TASK_CREATE' | 'TIMER_START' = 'TIMER_START'
+): VoiceIntentPayload {
+  const finalMins = extracted.durationMinutes ?? task.duration ?? 15;
+  const finalSecs = extracted.durationSeconds ?? Math.round(finalMins * 60);
+  const durLabel = finalSecs < 60 ? `${finalSecs}s` : `${finalMins}m`;
+  return {
+    action,
+    ...(action === 'TIMER_START' ? { actionType: 'START', coinsAwarded: 50, earnedCoins: 50 } : {}),
+    taskName: task.name,
+    category: (task.category as any) || 'Productivity',
+    durationMinutes: finalMins,
+    durationSeconds: finalSecs,
+    speechFeedback: `Starting ${durLabel} ${task.name}.`,
+    confidence: Number(Math.min(0.99, confidence).toFixed(2)),
+  };
 }
 
-/**
- * Computes character bigram Sørensen-Dice coefficient in [0, 1] for spelling error resilience.
- */
-export function computeDiceCoefficient(str1: string, str2: string): number {
-  const wasmDice = wasmDiceCoefficient(str1, str2);
-  if (wasmDice !== null) return wasmDice;
-
-  const clean1 = str1.toLowerCase().replace(/[^a-z0-9]/g, '');
-  const clean2 = str2.toLowerCase().replace(/[^a-z0-9]/g, '');
-  if (!clean1 || !clean2) return 0;
-  if (clean1 === clean2) return 1.0;
-  const b1 = new Set<string>();
-  for (let i = 0; i < clean1.length - 1; i++) {
-    b1.add(clean1.slice(i, i + 2));
-  }
-  const b2 = new Set<string>();
-  for (let i = 0; i < clean2.length - 1; i++) {
-    b2.add(clean2.slice(i, i + 2));
-  }
-  if (b1.size === 0 || b2.size === 0) return 0;
-  let intersection = 0;
-  for (const b of b1) {
-    if (b2.has(b)) intersection++;
-  }
-  return (2 * intersection) / (b1.size + b2.size);
-}
+export const computeLevenshteinDistance = levenshteinDistance;
+export const computeDiceCoefficient = diceCoefficient;
+export const TASK_STOP_WORDS = SHARED_TASK_STOP_WORDS;
+export const computeTokenSimilarity = computeWordSimilarity;
+export const computeFuzzyTokenAlignment = (queryTokens: string[], targetTokens: string[]) =>
+  computeWordAlignment(queryTokens, targetTokens, SHARED_TASK_STOP_WORDS).bidirectionalScore;
 
 /**
  * Strips voice command verbs, conversational prefixes, and duration modifiers
@@ -1367,55 +706,7 @@ export function extractTaskQueryFromSpeech(text: string): string {
   return s.trim();
 }
 
-/**
- * Stop words for task matching
- */
-export const TASK_STOP_WORDS = new Set([
-  'start', 'begin', 'do', 'run', 'launch', 'timer', 'session', 'task',
-  'a', 'an', 'the', 'and', 'or', 'to', 'for', 'of', 'in', 'on', 'with',
-  'my', 'your', 'please', 'can', 'you', 'i', 'want', 'need', 'lets', 'let',
-  'some', 'uh', 'um', 'just', 'now', 'today', '&',
-]);
-
-/**
- * Computes fuzzy token similarity between two words in [0, 1].
- */
-export function computeTokenSimilarity(t1: string, t2: string): number {
-  if (t1 === t2) return 1.0;
-  if (t1.startsWith(t2) || t2.startsWith(t1)) {
-    const minL = Math.min(t1.length, t2.length);
-    if (minL >= 3) return 0.88;
-  }
-  const maxL = Math.max(t1.length, t2.length);
-  const dist = computeLevenshteinDistance(t1, t2);
-  if (dist <= 2 && maxL >= 4) {
-    return Math.max(0, 1 - dist / maxL);
-  }
-  return 0;
-}
-
-/**
- * Computes token Jaccard + stem + fuzzy alignment score in [0, 1].
- */
-export function computeFuzzyTokenAlignment(queryTokens: string[], targetTokens: string[]): number {
-  const qFiltered = queryTokens.filter((t) => !TASK_STOP_WORDS.has(t));
-  const tFiltered = targetTokens.filter((t) => !TASK_STOP_WORDS.has(t));
-  const qSet = qFiltered.length > 0 ? qFiltered : queryTokens;
-  const tSet = tFiltered.length > 0 ? tFiltered : targetTokens;
-  if (qSet.length === 0 || tSet.length === 0) return 0;
-
-  let matchedScore = 0;
-  for (const qt of qSet) {
-    let best = 0;
-    for (const tt of tSet) {
-      const s = computeTokenSimilarity(qt, tt);
-      if (s > best) best = s;
-    }
-    matchedScore += best;
-  }
-
-  return matchedScore / Math.max(qSet.length, tSet.length);
-}
+// Re-exported word similarity helpers live in @/lib/textSimilarity above.
 
 /**
  * Scores task candidate match using fuzzy token alignment and character Dice coefficient.

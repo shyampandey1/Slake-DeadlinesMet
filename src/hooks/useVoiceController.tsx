@@ -22,6 +22,7 @@ import {
   scoreTaskMatch,
   extractVoiceDuration,
   extractTaskQueryFromSpeech,
+  buildUserTaskTimerIntent,
 } from '@/config/voiceCommandDictionary';
 import {
   evaluateSemanticGate,
@@ -30,14 +31,13 @@ import {
   ensureCatalogEmbeddingsInitialized,
   searchCommandsAndTasksWithEmbeddingGemma,
   warmupSemanticGate,
-  SEMANTIC_GATE_THRESHOLD,
   SEMANTIC_INTENT_THRESHOLD,
 } from '@/lib/semanticGate';
 import {
   findCatalogTaskByTitleOrUtterance,
   matchDailyLifeCatalogFuzzy,
   findBestCatalogMatches,
-  DailyLifeTaskSpec,
+  buildCatalogIntentPayload,
 } from '@/config/dailyLifeCatalog';
 import {
   preloadEmbedder,
@@ -48,14 +48,11 @@ import {
 import { openLogVectorDB } from '@/lib/logVectorStore';
 
 export interface VoiceContextValue {
-  // Visibility / HUD toggle state
   isOpen: boolean;
   setIsOpen: (open: boolean) => void;
   openAgentDM: () => void;
   closeAgentDM: () => void;
   toggleAgentDM: () => void;
-
-  // Agent State
   agentState: VoiceAgentState;
   isListening: boolean;
   isThinking: boolean;
@@ -71,8 +68,6 @@ export interface VoiceContextValue {
   waveformAmplitudes: number[];
   waveformFrequencies: number[];
   candidateTasks: Array<{ name: string; duration?: number; category?: string; id?: string }>;
-
-  // Controller Actions
   startListening: () => void;
   stopListening: () => void;
   cancelListening: () => void;
@@ -89,6 +84,34 @@ export interface VoiceProviderProps {
   onStateChange?: (state: VoiceAgentState) => void;
 }
 
+function dispatchWindowEvent(name: string, detail?: Record<string, any>) {
+  if (typeof window !== 'undefined') {
+    window.dispatchEvent(detail ? new CustomEvent(name, { detail }) : new CustomEvent(name));
+  }
+}
+
+function triggerHaptic(pattern: number | number[]) {
+  if (typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function') {
+    try {
+      navigator.vibrate(pattern);
+    } catch {}
+  }
+}
+
+const ROUTINE_ACTION_EVENTS: Record<string, [string, string?]> = {
+  OPEN_TUNER_WIZARD: ['slake-open-routine-tuner', '/routine?tune=true'],
+  EXPORT_DM_FILE: ['slake-export-dm-file'],
+  IMPORT_DM_FILE: ['slake-import-dm-file'],
+  SHARE_ROUTINE_COMMUNITY: ['slake-share-routine-community'],
+};
+
+const QUICK_COIN_BY_CATEGORY: Record<string, number> = {
+  Productivity: 50,
+  Fitness: 40,
+  Meditation: 30,
+  Creativity: 30,
+};
+
 export function VoiceProvider({ children, onActionComplete, onStateChange }: VoiceProviderProps) {
   const router = useRouter();
   const pathname = usePathname();
@@ -99,108 +122,47 @@ export function VoiceProvider({ children, onActionComplete, onStateChange }: Voi
   const { startTimer, updateTimer, clearTimer, activeTimer, setFocusInterval } = useActiveTimer();
   const { toast } = useToast();
 
-  // Consolidate all existing candidate tasks: active daily tasks + routine preset tasks + default template tasks
   const candidateTasks = React.useMemo(() => {
     const list: Array<{ name: string; duration?: number; category?: string; id?: string }> = [];
     const seen = new Set<string>();
+    const addCandidate = (name?: string, duration?: number, category?: string, id?: string) => {
+      if (!name) return;
+      const key = name.toLowerCase().trim();
+      if (seen.has(key)) return;
+      seen.add(key);
+      list.push({ name, duration: duration || 15, category, id });
+    };
 
-    // 1. Active daily tasks for today
-    for (const t of tasks || []) {
-      if (!t?.name) continue;
-      const key = t.name.toLowerCase().trim();
-      if (!seen.has(key)) {
-        seen.add(key);
-        list.push({
-          name: t.name,
-          duration: t.duration || t.initialDuration || 15,
-          category: t.category,
-          id: t.id,
-        });
-      }
-    }
-
-    // 2. Preset tasks from user routine presets
+    for (const t of tasks || []) addCandidate(t?.name, t?.duration || t?.initialDuration, t?.category, t?.id);
     if (presetTasks) {
       for (const [catName, catObj] of Object.entries(presetTasks)) {
-        if (catObj && Array.isArray(catObj.tasks)) {
-          for (const pt of catObj.tasks) {
-            if (!pt?.name) continue;
-            const key = pt.name.toLowerCase().trim();
-            if (!seen.has(key)) {
-              seen.add(key);
-              list.push({
-                name: pt.name,
-                duration: pt.duration || 15,
-                category: pt.category || catName,
-                id: pt.id,
-              });
-            }
-          }
-        }
+        for (const pt of catObj?.tasks || []) addCandidate(pt?.name, pt?.duration, pt?.category || catName, pt?.id);
       }
     }
-
-    // 3. Default routine template tasks for user profile
     const effectiveProfile = (profileData?.profile || 'Entrepreneur') as ProfileType;
-    const routineKey = profileToRoutineMap[effectiveProfile] || 'entrepreneurRoutine';
-    const defTasks = defaultRoutines.routines[routineKey] || [];
-    for (const dt of defTasks) {
-      if (!dt?.name) continue;
-      const key = dt.name.toLowerCase().trim();
-      if (!seen.has(key)) {
-        seen.add(key);
-        list.push({
-          name: dt.name,
-          duration: dt.duration || 15,
-          category: dt.category,
-        });
-      }
-    }
+    const defTasks = defaultRoutines.routines[profileToRoutineMap[effectiveProfile] || 'entrepreneurRoutine'] || [];
+    for (const dt of defTasks) addCandidate(dt?.name, dt?.duration, dt?.category);
 
     return list;
   }, [tasks, presetTasks, profileData?.profile]);
 
-  // Agent DM floating HUD state: CLOSED by default; appears only when user touches voice icon
-  const [isOpen, setIsOpenState] = useState<boolean>(false);
+  const [isOpen, setIsOpenState] = useState(false);
   const isOpenRef = useRef(false);
   const setIsOpen = useCallback((open: boolean) => {
     isOpenRef.current = open;
     setIsOpenState(open);
   }, []);
 
-  const [modelStatus, setModelStatus] = useState<ModelLoadingStatus>(() => {
-    return typeof window !== 'undefined' ? getEmbedderStatus() : 'idle';
-  });
-
-  useEffect(() => {
-    const unsub = onEmbedderStatusChange((newStatus) => {
-      setModelStatus(newStatus);
-    });
-
-    // Proactively load Rust/WASM engine, Web Worker EmbeddingGemma (idle-priority so initial navigation stays instant), IndexedDB vector store, and core routes
-    warmupSemanticGate();
-    preloadEmbedder('low').catch(() => {});
-    openLogVectorDB().catch(() => {});
-
-    const coreRoutes = ['/timer', '/history', '/logbook', '/routine', '/reformers', '/settings'];
-    coreRoutes.forEach((route) => {
-      try {
-        routerRef.current?.prefetch(route);
-      } catch {}
-    });
-
-    return () => {
-      unsub();
-    };
-  }, []);
-
+  const [modelStatus, setModelStatus] = useState<ModelLoadingStatus>(() =>
+    typeof window !== 'undefined' ? getEmbedderStatus() : 'idle'
+  );
   const [agentState, setAgentStateInternal] = useState<VoiceAgentState>('IDLE');
   const [transcript, setTranscript] = useState('');
   const [detectedIntent, setDetectedIntent] = useState<VoiceIntentPayload | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [isProcessing, setIsProcessing] = useState<boolean>(false);
+  const [isProcessing, setIsProcessing] = useState(false);
   const [waveformAmplitudes] = useState<number[]>(() => new Array(16).fill(0.3));
-  // Neural Voice Engine & Audio-reactive Waveform
+
   const {
     speak: neuralSpeak,
     stopPlayback: stopNeuralPlayback,
@@ -209,60 +171,49 @@ export function VoiceProvider({ children, onActionComplete, onStateChange }: Voi
     startMicVisualizer,
     stopMicVisualizer,
   } = useAgentAudio();
-  const neuralSpeakRef = useRef(neuralSpeak);
-  useEffect(() => { neuralSpeakRef.current = neuralSpeak; }, [neuralSpeak]);
-  const stopNeuralPlaybackRef = useRef(stopNeuralPlayback);
-  useEffect(() => { stopNeuralPlaybackRef.current = stopNeuralPlayback; }, [stopNeuralPlayback]);
-  const startMicVisualizerRef = useRef(startMicVisualizer);
-  useEffect(() => { startMicVisualizerRef.current = startMicVisualizer; }, [startMicVisualizer]);
-  const stopMicVisualizerRef = useRef(stopMicVisualizer);
-  useEffect(() => { stopMicVisualizerRef.current = stopMicVisualizer; }, [stopMicVisualizer]);
 
+  const refs = useRef({
+    neuralSpeak,
+    stopNeuralPlayback,
+    startMicVisualizer,
+    stopMicVisualizer,
+    addTask,
+    tasks,
+    candidateTasks,
+    toggleTaskCompletion,
+    setFocusInterval,
+    activeTimer,
+    user,
+    profileData,
+    toast,
+    router,
+    pathname,
+    startTimer,
+    updateTimer,
+    clearTimer,
+    onActionComplete,
+    onStateChange,
+  });
+  // Always keep refs current without re-subscribing effects
+  Object.assign(refs.current, {
+    neuralSpeak, stopNeuralPlayback, startMicVisualizer, stopMicVisualizer,
+    addTask, tasks, candidateTasks, toggleTaskCompletion, setFocusInterval,
+    activeTimer, user, profileData, toast, router, pathname,
+    startTimer, updateTimer, clearTimer, onActionComplete, onStateChange,
+  });
 
-  const addTaskRef = useRef(addTask);
-  useEffect(() => { addTaskRef.current = addTask; }, [addTask]);
-
-  const tasksRef = useRef(tasks);
-  useEffect(() => { tasksRef.current = tasks; }, [tasks]);
-
-  const candidateTasksRef = useRef(candidateTasks);
-  useEffect(() => { candidateTasksRef.current = candidateTasks; }, [candidateTasks]);
-
-  const toggleTaskCompletionRef = useRef(toggleTaskCompletion);
-  useEffect(() => { toggleTaskCompletionRef.current = toggleTaskCompletion; }, [toggleTaskCompletion]);
-
-  const setFocusIntervalRef = useRef(setFocusInterval);
-  useEffect(() => { setFocusIntervalRef.current = setFocusInterval; }, [setFocusInterval]);
-
-  const activeTimerRef = useRef(activeTimer);
-  useEffect(() => { activeTimerRef.current = activeTimer; }, [activeTimer]);
-
-  const userRef = useRef(user);
-  useEffect(() => { userRef.current = user; }, [user]);
-
-  const toastRef = useRef(toast);
-  useEffect(() => { toastRef.current = toast; }, [toast]);
-
-  const routerRef = useRef(router);
-  useEffect(() => { routerRef.current = router; }, [router]);
-
-  const pathnameRef = useRef(pathname);
-  useEffect(() => { pathnameRef.current = pathname; }, [pathname]);
-
-  const startTimerRef = useRef(startTimer);
-  useEffect(() => { startTimerRef.current = startTimer; }, [startTimer]);
-
-  const updateTimerRef = useRef(updateTimer);
-  useEffect(() => { updateTimerRef.current = updateTimer; }, [updateTimer]);
-
-  const clearTimerRef = useRef(clearTimer);
-  useEffect(() => { clearTimerRef.current = clearTimer; }, [clearTimer]);
-
-  const onActionCompleteRef = useRef(onActionComplete);
-  useEffect(() => { onActionCompleteRef.current = onActionComplete; }, [onActionComplete]);
-
-  const onStateChangeRef = useRef(onStateChange);
-  useEffect(() => { onStateChangeRef.current = onStateChange; }, [onStateChange]);
+  useEffect(() => {
+    const unsub = onEmbedderStatusChange(setModelStatus);
+    warmupSemanticGate();
+    preloadEmbedder('low').catch(() => {});
+    openLogVectorDB().catch(() => {});
+    ['/timer', '/history', '/logbook', '/routine', '/reformers', '/settings'].forEach((r) => {
+      try {
+        refs.current.router?.prefetch(r);
+      } catch {}
+    });
+    return unsub;
+  }, []);
 
   const transcriptRef = useRef('');
   const setTranscriptState = useCallback((val: string) => {
@@ -270,28 +221,14 @@ export function VoiceProvider({ children, onActionComplete, onStateChange }: Voi
     setTranscript(val);
   }, []);
 
-  // Haptic pulse helper
-  const triggerHaptic = useCallback((pattern: number | number[]) => {
-    if (typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function') {
-      try {
-        navigator.vibrate(pattern);
-      } catch (e) {}
-    }
-  }, []);
-
   const setAgentState = useCallback((newState: VoiceAgentState) => {
     setAgentStateInternal(newState);
-    onStateChangeRef.current?.(newState);
-    if (newState === 'LISTENING') {
-      triggerHaptic([50]);
-    } else if (newState === 'THINKING') {
-      triggerHaptic([30, 50, 30]);
-    } else if (newState === 'EXECUTING' || newState === 'SPEAKING') {
-      triggerHaptic([80]);
-    }
-  }, [triggerHaptic]);
+    refs.current.onStateChange?.(newState);
+    if (newState === 'LISTENING') triggerHaptic([50]);
+    else if (newState === 'THINKING') triggerHaptic([30, 50, 30]);
+    else if (newState === 'EXECUTING' || newState === 'SPEAKING') triggerHaptic([80]);
+  }, []);
 
-  // Speech Recognition lifecycle tracking refs
   const recognitionRef = useRef<any>(null);
   const isListeningRef = useRef(false);
   const isStartingRef = useRef(false);
@@ -299,49 +236,41 @@ export function VoiceProvider({ children, onActionComplete, onStateChange }: Voi
   const silenceTimerRef = useRef<NodeJS.Timeout | null>(null);
   const alternativesRef = useRef<string[]>([]);
 
-  // Neural Text-To-Speech with state updates & haptics
-  const speakFeedback = useCallback(async (text: string) => {
-    if (!text || !text.trim()) {
-      setAgentState('IDLE');
-      return;
-    }
+  const speakFeedback = useCallback(
+    async (text: string) => {
+      if (!text?.trim()) {
+        setAgentState('IDLE');
+        return;
+      }
+      setAgentState('SPEAKING');
+      triggerHaptic([80]);
+      try {
+        await refs.current.neuralSpeak(text, { voiceProfile: 'assistant_female', speed: 1.05 });
+      } catch (err) {
+        console.warn('[Agent DM] Speech playback error:', err);
+      } finally {
+        setAgentState('IDLE');
+      }
+    },
+    [setAgentState]
+  );
 
-    setAgentState('SPEAKING');
-    triggerHaptic([80]);
-
-    try {
-      await neuralSpeakRef.current(text, {
-        voiceProfile: 'assistant_female',
-        speed: 1.05,
-      });
-    } catch (err) {
-      console.warn('[Agent DM] Speech playback error:', err);
-    } finally {
-      setAgentState('IDLE');
-    }
-  }, [setAgentState, triggerHaptic]);
-
-  // Dispatch intent action
   const executeIntent = useCallback(
     async (intent: VoiceIntentPayload) => {
       setAgentState('EXECUTING');
       triggerHaptic([80]);
+      const r = refs.current;
 
       try {
-        if (intent.speechFeedback) {
-          speakFeedback(intent.speechFeedback);
-        }
+        if (intent.speechFeedback) speakFeedback(intent.speechFeedback);
 
         switch (intent.action) {
           case 'NAVIGATE': {
             if (intent.targetRoute) {
               if (intent.targetRoute === 'WINDOW_BACK') {
-                if (typeof window !== 'undefined') {
-                  window.history.back();
-                }
+                if (typeof window !== 'undefined') window.history.back();
               } else {
-                const route = intent.targetRoute === '/analytics' ? '/logbook' : intent.targetRoute;
-                routerRef.current.push(route);
+                r.router.push(intent.targetRoute === '/analytics' ? '/logbook' : intent.targetRoute);
               }
               setIsOpen(false);
             }
@@ -353,314 +282,183 @@ export function VoiceProvider({ children, onActionComplete, onStateChange }: Voi
             const durationSecs = intent.durationSeconds || Math.round(durationMins * 60);
             const taskName = intent.taskName || 'Focus Session';
             const category = (intent.category as any) || 'Productivity';
-            const expectedEndTime = Date.now() + (durationSecs * 1000);
+            const expectedEndTime = Date.now() + durationSecs * 1000;
 
-            // 1. Add to routine in background if user is logged in and task is not already in today's tasks
-            const curUser = userRef.current;
-            if (curUser?.uid) {
-              const existing = tasksRef.current?.find(
-                (t) => t.name.toLowerCase().trim() === taskName.toLowerCase().trim()
-              );
-              if (!existing) {
-                addTaskRef.current({
-                  name: taskName,
-                  duration: Math.max(1, Math.round(durationMins)),
-                  initialDuration: Math.max(1, Math.round(durationMins)),
-                  completed: false,
-                  category: category,
-                }).catch(() => {});
-              }
+            if (r.user?.uid && !r.tasks?.some((t) => t.name.toLowerCase().trim() === taskName.toLowerCase().trim())) {
+              r.addTask({
+                name: taskName,
+                duration: Math.max(1, Math.round(durationMins)),
+                initialDuration: Math.max(1, Math.round(durationMins)),
+                completed: false,
+                category,
+              }).catch(() => {});
             }
 
-            // 2. Start active background timer
-            startTimerRef.current({
+            r.startTimer({ taskName, initialDuration: durationMins, category, expectedEndTime });
+            setIsOpen(false);
+
+            const params = new URLSearchParams({
+              task: taskName,
+              duration: durationMins.toString(),
+              category,
+              expectedEndTime: expectedEndTime.toString(),
+              forceRestart: 'true',
+              autoStart: 'true',
+            });
+            if (intent.durationSeconds) params.set('seconds', intent.durationSeconds.toString());
+
+            dispatchWindowEvent('slake-timer-voice-action', {
+              action: 'TIMER_START',
               taskName,
-              initialDuration: durationMins,
+              durationMins,
+              durationSecs,
               category,
               expectedEndTime,
             });
+            r.router.push(`/timer?${params.toString()}`);
 
-            // 3. Immediately close the Agent DM HUD so fullscreen is unobstructed
-            setIsOpen(false);
-
-            // 4. Navigate directly to fullscreen timer
-            const params = new URLSearchParams();
-            params.set('task', taskName);
-            params.set('duration', durationMins.toString());
-            if (intent.durationSeconds) {
-              params.set('seconds', intent.durationSeconds.toString());
-            }
-            params.set('category', category);
-            params.set('expectedEndTime', expectedEndTime.toString());
-            params.set('forceRestart', 'true');
-            params.set('autoStart', 'true');
-
-            if (typeof window !== 'undefined') {
-              window.dispatchEvent(
-                new CustomEvent('slake-timer-voice-action', {
-                  detail: {
-                    action: 'TIMER_START',
-                    taskName,
-                    durationMins,
-                    durationSecs,
-                    category,
-                    expectedEndTime,
-                  },
-                })
-              );
-            }
-
-            routerRef.current.push(`/timer?${params.toString()}`);
-
-            const durDisplay = durationSecs < 60 ? `${durationSecs}s` : durationMins === 1 ? '1m' : `${durationMins}m`;
-            toastRef.current({
-              title: 'Focus Session Started ⏱️',
-              description: `${taskName} (${durDisplay}) started.`,
-            });
+            const durDisplay = durationSecs < 60 ? `${durationSecs}s` : `${durationMins}m`;
+            r.toast({ title: 'Focus Session Started ⏱️', description: `${taskName} (${durDisplay}) started.` });
             break;
           }
-          case 'TIMER_PAUSE': {
-            updateTimerRef.current({ isPaused: true });
-            if (typeof window !== 'undefined') {
-              window.dispatchEvent(new CustomEvent('slake-timer-voice-action', { detail: { action: 'TIMER_PAUSE' } }));
-            }
-            break;
-          }
+          case 'TIMER_PAUSE':
           case 'TIMER_RESUME': {
-            updateTimerRef.current({ isPaused: false });
-            if (typeof window !== 'undefined') {
-              window.dispatchEvent(new CustomEvent('slake-timer-voice-action', { detail: { action: 'TIMER_RESUME' } }));
-            }
+            r.updateTimer({ isPaused: intent.action === 'TIMER_PAUSE' });
+            dispatchWindowEvent('slake-timer-voice-action', { action: intent.action });
             break;
           }
           case 'TIMER_STOP': {
-            clearTimerRef.current();
-            if (typeof window !== 'undefined') {
-              window.dispatchEvent(new CustomEvent('slake-timer-voice-action', { detail: { action: 'TIMER_STOP' } }));
-            }
-            if (intent.actionType === 'ABORT') {
-              toastRef.current({
-                title: 'Timer Reset ⏱️',
-                description: 'Active countdown discarded.',
-              });
-            } else {
-              toastRef.current({
-                title: 'Task Conquered! 🎉',
-                description: 'Focus session completed and logged.',
-              });
-            }
+            r.clearTimer();
+            dispatchWindowEvent('slake-timer-voice-action', { action: 'TIMER_STOP' });
+            r.toast(
+              intent.actionType === 'ABORT'
+                ? { title: 'Timer Reset ⏱️', description: 'Active countdown discarded.' }
+                : { title: 'Task Conquered! 🎉', description: 'Focus session completed and logged.' }
+            );
             break;
           }
           case 'TIMER_RESTART': {
-            const curTimer = activeTimerRef.current;
-            if (curTimer) {
-              const expectedEndTime = Date.now() + (curTimer.initialDuration * 60 * 1000);
-              updateTimerRef.current({ isPaused: false, expectedEndTime });
+            if (r.activeTimer) {
+              r.updateTimer({
+                isPaused: false,
+                expectedEndTime: Date.now() + r.activeTimer.initialDuration * 60 * 1000,
+              });
             }
-            if (typeof window !== 'undefined') {
-              window.dispatchEvent(new CustomEvent('slake-timer-voice-action', { detail: { action: 'TIMER_RESTART' } }));
-            }
-            toastRef.current({
-              title: 'Timer Restarted ⏱️',
-              description: 'Session reset to start.',
-            });
+            dispatchWindowEvent('slake-timer-voice-action', { action: 'TIMER_RESTART' });
+            r.toast({ title: 'Timer Restarted ⏱️', description: 'Session reset to start.' });
             break;
           }
           case 'TIMER_EXTEND': {
             const extendMins = intent.additionalMinutes || intent.durationMinutes || intent.extendMinutes || 5;
-            const curTimer = activeTimerRef.current;
-            if (curTimer) {
-              const newInitial = curTimer.initialDuration + extendMins;
-              const newExpected = curTimer.expectedEndTime + (extendMins * 60 * 1000);
-              updateTimerRef.current({ initialDuration: newInitial, expectedEndTime: newExpected });
-              toastRef.current({
-                title: 'Timer Extended ⏱️',
-                description: `Added ${extendMins} minutes to active session.`,
+            if (r.activeTimer) {
+              r.updateTimer({
+                initialDuration: r.activeTimer.initialDuration + extendMins,
+                expectedEndTime: r.activeTimer.expectedEndTime + extendMins * 60 * 1000,
               });
+              r.toast({ title: 'Timer Extended ⏱️', description: `Added ${extendMins} minutes to active session.` });
             }
             break;
           }
           case 'TIMER_MULTIPLY': {
             const factor = intent.factor || 2;
-            const curTimer = activeTimerRef.current;
-            if (curTimer) {
-              const newInitial = (curTimer.initialDuration || 15) * factor;
-              let newExpected = curTimer.expectedEndTime;
-              if (!curTimer.isPaused && curTimer.expectedEndTime) {
-                const remainingMs = Math.max(0, curTimer.expectedEndTime - Date.now());
-                newExpected = Date.now() + (remainingMs * factor);
-              }
-              const newPausedLeft = curTimer.timeLeftWhenPaused ? curTimer.timeLeftWhenPaused * factor : undefined;
-              updateTimerRef.current({
-                initialDuration: newInitial,
+            const cur = r.activeTimer;
+            if (cur) {
+              const newExpected =
+                !cur.isPaused && cur.expectedEndTime
+                  ? Date.now() + Math.max(0, cur.expectedEndTime - Date.now()) * factor
+                  : cur.expectedEndTime;
+              r.updateTimer({
+                initialDuration: (cur.initialDuration || 15) * factor,
                 expectedEndTime: newExpected,
-                timeLeftWhenPaused: newPausedLeft,
+                timeLeftWhenPaused: cur.timeLeftWhenPaused ? cur.timeLeftWhenPaused * factor : undefined,
               });
-              if (typeof window !== 'undefined') {
-                window.dispatchEvent(
-                  new CustomEvent('slake-timer-voice-action', {
-                    detail: { action: 'TIMER_MULTIPLY', factor },
-                  })
-                );
-              }
-              toastRef.current({
-                title: 'Timer Multiplied ⏱️',
-                description: `Session duration multiplied by ${factor}x.`,
-              });
+              dispatchWindowEvent('slake-timer-voice-action', { action: 'TIMER_MULTIPLY', factor });
+              r.toast({ title: 'Timer Multiplied ⏱️', description: `Session duration multiplied by ${factor}x.` });
             } else {
-              toastRef.current({
-                title: 'No Active Timer',
-                description: 'Start a focus timer before multiplying duration.',
-              });
+              r.toast({ title: 'No Active Timer', description: 'Start a focus timer before multiplying duration.' });
             }
             break;
           }
           case 'TIMER_REDUCE': {
             const reduceMins = intent.durationMinutes || 5;
-            const curTimer = activeTimerRef.current;
-            if (curTimer) {
-              const newInitial = Math.max(1, curTimer.initialDuration - reduceMins);
-              const newExpected = Math.max(Date.now(), curTimer.expectedEndTime - (reduceMins * 60 * 1000));
-              updateTimerRef.current({ initialDuration: newInitial, expectedEndTime: newExpected });
-              toastRef.current({
-                title: 'Timer Reduced ⏱️',
-                description: `Reduced by ${reduceMins} minutes.`,
+            if (r.activeTimer) {
+              r.updateTimer({
+                initialDuration: Math.max(1, r.activeTimer.initialDuration - reduceMins),
+                expectedEndTime: Math.max(Date.now(), r.activeTimer.expectedEndTime - reduceMins * 60 * 1000),
               });
+              r.toast({ title: 'Timer Reduced ⏱️', description: `Reduced by ${reduceMins} minutes.` });
             }
             break;
           }
           case 'TIMER_SET_INTERVAL': {
-            const interval = intent.durationMinutes !== undefined ? intent.durationMinutes : (intent.intervalMinutes || 10);
-            setFocusIntervalRef.current(interval);
-            if (typeof window !== 'undefined') {
-              window.dispatchEvent(
-                new CustomEvent('slake-timer-voice-action', {
-                  detail: {
-                    action: 'TIMER_SET_INTERVAL',
-                    intervalMinutes: interval,
-                    durationMinutes: interval,
-                  },
-                })
-              );
-            }
-            toastRef.current({
+            const interval = intent.durationMinutes !== undefined ? intent.durationMinutes : intent.intervalMinutes || 10;
+            r.setFocusInterval(interval);
+            dispatchWindowEvent('slake-timer-voice-action', {
+              action: 'TIMER_SET_INTERVAL',
+              intervalMinutes: interval,
+              durationMinutes: interval,
+            });
+            r.toast({
               title: 'Interval Alerts Configured 🔔',
               description: interval === 0 ? 'Interval reminders disabled.' : `Alert every ${interval} minutes.`,
             });
             break;
           }
           case 'TIMER_SKIP': {
-            if (typeof window !== 'undefined') {
-              window.dispatchEvent(new CustomEvent('slake-timer-voice-action', { detail: { action: 'TIMER_SKIP' } }));
-            }
-            toastRef.current({
-              title: 'Skipping Task ⏭️',
-              description: 'Moving to the next routine task.',
-            });
+            dispatchWindowEvent('slake-timer-voice-action', { action: 'TIMER_SKIP' });
+            r.toast({ title: 'Skipping Task ⏭️', description: 'Moving to the next routine task.' });
             break;
           }
           case 'ROUTINE_CONTROL': {
-            if (intent.actionType === 'OPEN_TUNER_WIZARD') {
-              if (pathnameRef.current !== '/routine') {
-                routerRef.current.push('/routine?tune=true');
-              }
-              if (typeof window !== 'undefined') {
-                window.dispatchEvent(new CustomEvent('slake-open-routine-tuner'));
-              }
-            } else if (intent.actionType === 'EXPORT_DM_FILE') {
-              if (pathnameRef.current !== '/routine') {
-                routerRef.current.push('/routine');
-              }
-              if (typeof window !== 'undefined') {
-                window.dispatchEvent(new CustomEvent('slake-export-dm-file'));
-              }
-            } else if (intent.actionType === 'IMPORT_DM_FILE') {
-              if (pathnameRef.current !== '/routine') {
-                routerRef.current.push('/routine');
-              }
-              if (typeof window !== 'undefined') {
-                window.dispatchEvent(new CustomEvent('slake-import-dm-file'));
-              }
-            } else if (intent.actionType === 'SHARE_ROUTINE_COMMUNITY') {
-              if (pathnameRef.current !== '/routine') {
-                routerRef.current.push('/routine');
-              }
-              if (typeof window !== 'undefined') {
-                window.dispatchEvent(new CustomEvent('slake-share-routine-community'));
-              }
+            const mapped = intent.actionType ? ROUTINE_ACTION_EVENTS[intent.actionType] : undefined;
+            if (mapped) {
+              if (r.pathname !== '/routine') r.router.push(mapped[1] || '/routine');
+              dispatchWindowEvent(mapped[0]);
             } else if (intent.actionType === 'WRAPPER_SMART_WEAVE') {
-              if (typeof window !== 'undefined') {
-                window.dispatchEvent(
-                  new CustomEvent('slake-set-wrapper-mode', {
-                    detail: { mode: 'smart_weave' },
-                  })
-                );
-              }
-            } else if (intent.targetRoute) {
-              routerRef.current.push(intent.targetRoute);
+              dispatchWindowEvent('slake-set-wrapper-mode', { mode: 'smart_weave' });
             } else {
-              routerRef.current.push('/routine');
+              r.router.push(intent.targetRoute || '/routine');
             }
-            toastRef.current({
-              title: 'Routine Control',
-              description: intent.speechFeedback,
-            });
+            r.toast({ title: 'Routine Control', description: intent.speechFeedback });
             break;
           }
           case 'ROUTINE_COMPLETE_TASK': {
-            if (typeof window !== 'undefined') {
-              window.dispatchEvent(
-                new CustomEvent('slake-timer-voice-action', { detail: { action: 'ROUTINE_COMPLETE_TASK' } })
-              );
-            }
-            const curTimer = activeTimerRef.current;
-            if (curTimer?.taskName) {
-              const existing = tasksRef.current.find(
-                (t) => t.name.toLowerCase() === curTimer.taskName.toLowerCase() && !t.completed
+            dispatchWindowEvent('slake-timer-voice-action', { action: 'ROUTINE_COMPLETE_TASK' });
+            if (r.activeTimer?.taskName) {
+              const existing = r.tasks.find(
+                (t) => t.name.toLowerCase() === r.activeTimer!.taskName.toLowerCase() && !t.completed
               );
               if (existing) {
-                await toggleTaskCompletionRef.current(existing.id);
-              } else if (userRef.current?.uid) {
-                await addTaskRef.current({
-                  name: curTimer.taskName,
-                  duration: curTimer.initialDuration || 15,
-                  initialDuration: curTimer.initialDuration || 15,
+                await r.toggleTaskCompletion(existing.id);
+              } else if (r.user?.uid) {
+                await r.addTask({
+                  name: r.activeTimer.taskName,
+                  duration: r.activeTimer.initialDuration || 15,
+                  initialDuration: r.activeTimer.initialDuration || 15,
                   completed: true,
-                  category: (curTimer.category as any) || 'Productivity',
+                  category: (r.activeTimer.category as any) || 'Productivity',
                   earnedCoins: 50,
                 });
               }
-              clearTimerRef.current();
-              toastRef.current({
+              r.clearTimer();
+              r.toast({
                 title: 'Task Conquered! 🎉',
-                description: `${curTimer.taskName} marked as completed. Session logged!`,
+                description: `${r.activeTimer.taskName} marked as completed. Session logged!`,
               });
             } else {
-              const firstIncomplete = tasksRef.current.find((t) => !t.completed);
-              if (firstIncomplete) {
-                await toggleTaskCompletionRef.current(firstIncomplete.id);
-              }
-              toastRef.current({
-                title: 'Routine Completed',
-                description: intent.speechFeedback || 'Active task finished.',
-              });
+              const firstIncomplete = r.tasks.find((t) => !t.completed);
+              if (firstIncomplete) await r.toggleTaskCompletion(firstIncomplete.id);
+              r.toast({ title: 'Routine Completed', description: intent.speechFeedback || 'Active task finished.' });
             }
             break;
           }
           case 'TASK_LOG_QUICK':
           case 'TASK_QUICK_LOG': {
-            const curUser = userRef.current;
             const cat = intent.category || 'Hydration';
-            let earnedCoins = intent.coinsAwarded ?? intent.earnedCoins ?? 15;
-            if (intent.coinsAwarded === undefined && intent.earnedCoins === undefined) {
-              if (cat === 'Productivity') earnedCoins = 50;
-              else if (cat === 'Fitness') earnedCoins = 40;
-              else if (cat === 'Meditation' || cat === 'Creativity') earnedCoins = 30;
-            }
+            const earnedCoins = intent.coinsAwarded ?? intent.earnedCoins ?? QUICK_COIN_BY_CATEGORY[cat] ?? 15;
             const quickDur = intent.durationMinutes ?? 0;
-
-            if (curUser?.uid) {
-              await addTaskRef.current({
+            if (r.user?.uid) {
+              await r.addTask({
                 name: intent.taskName || 'Quick Habit Log',
                 duration: quickDur,
                 completed: true,
@@ -668,19 +466,16 @@ export function VoiceProvider({ children, onActionComplete, onStateChange }: Voi
                 category: cat as any,
                 earnedCoins,
               });
-
               try {
-                const todayStr = getLocalDateString();
                 const { amount } = getCachedDailyCoins();
-                setCachedDailyCoins(amount + earnedCoins, todayStr);
-              } catch (e) {}
-
-              toastRef.current({
+                setCachedDailyCoins(amount + earnedCoins, getLocalDateString());
+              } catch {}
+              r.toast({
                 title: 'Habit Conquered! ✨',
                 description: `+${earnedCoins} Slake Coins earned for ${intent.taskName || 'quick log'}!`,
               });
             } else {
-              toastRef.current({
+              r.toast({
                 title: 'Habit Logged',
                 description: `Sign in to save ${intent.taskName || 'quick log'} and earn +${earnedCoins} Slake Coins.`,
               });
@@ -688,130 +483,68 @@ export function VoiceProvider({ children, onActionComplete, onStateChange }: Voi
             break;
           }
           case 'COOP_ACTION': {
-            if (typeof window !== 'undefined') {
-              window.dispatchEvent(
-                new CustomEvent('slake-coop-voice-action', {
-                  detail: {
-                    actionType: intent.actionType,
-                    coopAction: intent.coopAction,
-                    durationMinutes: intent.durationMinutes,
-                  },
-                })
-              );
-            }
-            if (intent.actionType === 'FIND_MATCH') {
-              routerRef.current.push('/reformers?filter=partner_match');
-            } else if (intent.actionType !== 'MUTE_COOP') {
-              routerRef.current.push('/reformers');
-            }
-            toastRef.current({
-              title: 'Co-op Reformers Hub',
-              description: intent.speechFeedback,
+            dispatchWindowEvent('slake-coop-voice-action', {
+              actionType: intent.actionType,
+              coopAction: intent.coopAction,
+              durationMinutes: intent.durationMinutes,
             });
+            if (intent.actionType === 'FIND_MATCH') r.router.push('/reformers?filter=partner_match');
+            else if (intent.actionType !== 'MUTE_COOP') r.router.push('/reformers');
+            r.toast({ title: 'Co-op Reformers Hub', description: intent.speechFeedback });
             break;
           }
           case 'REWARDS_ACTION':
           case 'REDEEM_TRIGGER': {
-            routerRef.current.push('/rewards');
-            toastRef.current({
-              title: 'Achievement Center',
-              description: intent.speechFeedback,
-            });
+            r.router.push('/rewards');
+            r.toast({ title: 'Achievement Center', description: intent.speechFeedback });
             break;
           }
           case 'ANALYTICS_ACTION': {
             if (intent.actionType === 'SPEAK_INSIGHTS_SUMMARY') {
-              if (pathnameRef.current !== '/logbook') {
-                routerRef.current.push('/logbook');
-              }
-              if (typeof window !== 'undefined') {
-                window.dispatchEvent(new CustomEvent('slake-read-insights'));
-              }
-              let summarySpeech = '';
-              if (typeof window !== 'undefined') {
-                try {
-                  const cachedRaw = localStorage.getItem('deadlinesmet_cached_insights');
-                  if (cachedRaw) {
-                    const parsed = JSON.parse(cachedRaw);
-                    const headline = parsed.headline || parsed.summary;
-                    const suggestion = parsed.tacticalSuggestion || (parsed.tacticalRecommendations && parsed.tacticalRecommendations[0]) || (parsed.suggestions && parsed.suggestions[0]);
-                    if (headline && suggestion) {
-                      summarySpeech = `${headline}. Tactical advice: ${suggestion}`;
-                    } else if (headline) {
-                      summarySpeech = headline;
-                    }
-                  }
-                } catch (e) {}
-              }
-              if (summarySpeech) {
-                speakFeedback(summarySpeech);
-              }
+              if (r.pathname !== '/logbook') r.router.push('/logbook');
+              dispatchWindowEvent('slake-read-insights');
+              try {
+                const parsed = JSON.parse(localStorage.getItem('deadlinesmet_cached_insights') || 'null');
+                const headline = parsed?.headline || parsed?.summary;
+                const suggestion =
+                  parsed?.tacticalSuggestion || parsed?.tacticalRecommendations?.[0] || parsed?.suggestions?.[0];
+                const speech = headline && suggestion ? `${headline}. Tactical advice: ${suggestion}` : headline;
+                if (speech) speakFeedback(speech);
+              } catch {}
             } else {
-              routerRef.current.push('/logbook');
+              r.router.push('/logbook');
             }
-            toastRef.current({
-              title: 'Productivity Analytics',
-              description: intent.speechFeedback,
-            });
+            r.toast({ title: 'Productivity Analytics', description: intent.speechFeedback });
             break;
           }
           case 'SENSOR_TOGGLE':
           case 'SENSOR_ENVIRONMENT_TOGGLE': {
-            if (typeof window !== 'undefined') {
-              window.dispatchEvent(
-                new CustomEvent('slake-sensor-toggle', {
-                  detail: {
-                    actionType: intent.actionType,
-                    sensorType: intent.sensorType,
-                    sensorState: intent.sensorState,
-                    ...intent,
-                  },
-                })
-              );
-            }
-            toastRef.current({
-              title: 'Sensory Environment',
-              description: intent.speechFeedback,
+            dispatchWindowEvent('slake-sensor-toggle', {
+              actionType: intent.actionType,
+              sensorType: intent.sensorType,
+              sensorState: intent.sensorState,
+              ...intent,
             });
+            r.toast({ title: 'Sensory Environment', description: intent.speechFeedback });
             break;
           }
           case 'SYSTEM_CONTROL': {
-            if (intent.actionType === 'DISMISS') {
-              setIsOpen(false);
-            } else if (intent.actionType === 'THEME_TOGGLE') {
-              if (typeof window !== 'undefined') {
-                document.documentElement.classList.toggle('dark');
-              }
-            } else if (intent.actionType === 'SCROLL_DOWN') {
-              if (typeof window !== 'undefined') {
-                window.scrollBy({ top: 300, behavior: 'smooth' });
-              }
-            } else if (intent.actionType === 'SCROLL_UP') {
-              if (typeof window !== 'undefined') {
-                window.scrollTo({ top: 0, behavior: 'smooth' });
-              }
-            } else if (intent.actionType === 'FULLSCREEN_ENTER') {
-              if (typeof document !== 'undefined') {
-                if (!document.fullscreenElement && document.documentElement.requestFullscreen) {
-                  document.documentElement.requestFullscreen().catch(() => {});
-                }
-              }
-            } else if (intent.actionType === 'FULLSCREEN_EXIT') {
-              if (typeof document !== 'undefined') {
-                if (document.fullscreenElement && document.exitFullscreen) {
-                  document.exitFullscreen().catch(() => {});
-                }
-              }
-            } else if (intent.actionType === 'TOGGLE_ZEN_MODE') {
-              if (typeof document !== 'undefined') {
-                document.body.classList.toggle('zen-mode');
-                window.dispatchEvent(new CustomEvent('slake-toggle-zen-mode'));
-              }
+            if (intent.actionType === 'DISMISS') setIsOpen(false);
+            else if (intent.actionType === 'THEME_TOGGLE' && typeof document !== 'undefined') {
+              document.documentElement.classList.toggle('dark');
+            } else if (intent.actionType === 'SCROLL_DOWN' && typeof window !== 'undefined') {
+              window.scrollBy({ top: 300, behavior: 'smooth' });
+            } else if (intent.actionType === 'SCROLL_UP' && typeof window !== 'undefined') {
+              window.scrollTo({ top: 0, behavior: 'smooth' });
+            } else if (intent.actionType === 'FULLSCREEN_ENTER' && typeof document !== 'undefined') {
+              if (!document.fullscreenElement) document.documentElement.requestFullscreen?.().catch(() => {});
+            } else if (intent.actionType === 'FULLSCREEN_EXIT' && typeof document !== 'undefined') {
+              if (document.fullscreenElement) document.exitFullscreen?.().catch(() => {});
+            } else if (intent.actionType === 'TOGGLE_ZEN_MODE' && typeof document !== 'undefined') {
+              document.body.classList.toggle('zen-mode');
+              dispatchWindowEvent('slake-toggle-zen-mode');
             }
-            toastRef.current({
-              title: 'System Control',
-              description: intent.speechFeedback || 'Command executed.',
-            });
+            r.toast({ title: 'System Control', description: intent.speechFeedback || 'Command executed.' });
             break;
           }
           case 'MODAL_DISMISS': {
@@ -821,99 +554,50 @@ export function VoiceProvider({ children, onActionComplete, onStateChange }: Voi
           default:
             break;
         }
-
-        onActionCompleteRef.current?.();
+        r.onActionComplete?.();
       } catch (err: any) {
         console.error('[Agent DM] Failed to execute voice intent:', err);
         setError(err.message || 'Execution error');
         setAgentState('IDLE');
       }
     },
-    [speakFeedback, triggerHaptic, setAgentState, setIsOpen]
+    [speakFeedback, setAgentState, setIsOpen]
   );
 
   const buildCatalogPayload = useCallback(
-    (
-      spec: DailyLifeTaskSpec,
-      extractedDur: { durationMinutes?: number; durationSeconds?: number },
-      confidence: number
-    ): VoiceIntentPayload => {
-      const hasDur =
-        extractedDur.durationSeconds !== undefined || extractedDur.durationMinutes !== undefined;
-      const finalMins =
-        extractedDur.durationMinutes !== undefined ? extractedDur.durationMinutes : spec.durationMinutes;
-      const finalSecs =
-        extractedDur.durationSeconds !== undefined
-          ? extractedDur.durationSeconds
-          : finalMins !== undefined
-          ? Math.round(finalMins * 60)
-          : undefined;
-      const durLabel =
-        finalSecs && finalSecs < 60 ? `${finalSecs}s` : finalMins === 1 ? '1m' : `${finalMins}m`;
-
-      const speechFeedback =
-        hasDur && (spec.intent === 'TASK_CREATE' || spec.intent === 'TIMER_START')
-          ? `Starting ${durLabel} ${spec.taskTitle}.`
-          : spec.speechFeedback;
-
-      return {
-        taskId: spec.taskId,
-        domainGroup: spec.domainGroup,
-        action: spec.intent as any,
-        actionType: spec.actionType,
-        taskName:
-          spec.intent === 'TASK_CREATE' || spec.intent === 'TASK_LOG_QUICK'
-            ? spec.taskTitle
-            : undefined,
-        category: spec.category as any,
-        durationMinutes: finalMins,
-        durationSeconds: finalSecs,
-        coinsAwarded: spec.coinsAwarded,
-        earnedCoins: spec.coinsAwarded,
-        extendMinutes: spec.actionType === 'EXTEND' ? finalMins : undefined,
-        intervalMinutes: spec.actionType === 'SET_INTERVAL' ? finalMins : undefined,
-        speechFeedback,
-        confidence: Number(Math.min(0.99, confidence).toFixed(2)),
-      };
-    },
+    (spec: Parameters<typeof buildCatalogIntentPayload>[0], extractedDur: { durationMinutes?: number; durationSeconds?: number }, confidence: number) =>
+      buildCatalogIntentPayload(spec, extractedDur, { confidence }),
     []
   );
 
-  // Ranks multiple SpeechRecognition hypotheses and chooses the cleanest in-domain transcript
   const selectBestTranscriptHypothesis = useCallback((primary: string, alternatives: string[]): string => {
-    const pool = [primary, ...alternatives].filter((s) => s && s.trim());
+    const pool = [primary, ...alternatives].filter((s) => s?.trim());
     if (pool.length <= 1) return primary;
 
     let bestText = primary;
     let bestRank = -1;
-
-    for (let i = 0; i < pool.length; i++) {
-      const candidate = sanitizeSpeechTranscript(pool[i]);
-      if (!candidate) continue;
-      let rank = i === 0 ? 0.05 : 0; // slight tie-break for primary hypothesis
-
+    pool.forEach((raw, i) => {
+      const candidate = sanitizeSpeechTranscript(raw);
+      if (!candidate) return;
+      let rank = i === 0 ? 0.05 : 0;
       if (matchLocalVoiceCommand(candidate)) {
         rank += 1.0;
       } else {
         const fuzzyCat = matchDailyLifeCatalogFuzzy(candidate, { minScore: 0.52 });
         if (fuzzyCat) rank += 0.5 + fuzzyCat.score * 0.4;
-
-        for (const t of candidateTasksRef.current || []) {
+        for (const t of refs.current.candidateTasks || []) {
           const s = scoreTaskMatch(candidate, t.name);
           if (s > 0.5) rank = Math.max(rank, 0.5 + s * 0.35);
         }
       }
-
       if (rank > bestRank) {
         bestRank = rank;
         bestText = candidate;
       }
-    }
-
+    });
     return bestText;
   }, []);
 
-  // Three-Tier Voice Intent Resolution Pipeline with EmbeddingGemma & JEV Catalog Grounding
   const processTranscript = useCallback(
     async (finalTranscript: string): Promise<boolean> => {
       const clean = sanitizeSpeechTranscript(finalTranscript);
@@ -924,34 +608,46 @@ export function VoiceProvider({ children, onActionComplete, onStateChange }: Voi
         return false;
       }
 
-      // Update displayed transcript with sanitized text so HUD never shows stuttered ASR fragments
       setTranscriptState(clean);
       setAgentState('THINKING');
       setIsProcessing(true);
       isProcessingRef.current = true;
       triggerHaptic([30, 50, 30]);
 
+      const runIntent = async (payload: VoiceIntentPayload) => {
+        setDetectedIntent(payload);
+        await executeIntent(payload);
+        return true;
+      };
+
+      const reject = async (msg: string, confidence = 0) => {
+        triggerHaptic([40, 60, 40]);
+        setDetectedIntent({
+          action: 'SYSTEM_CONTROL',
+          actionType: 'OUT_OF_DOMAIN',
+          speechFeedback: msg,
+          confidence,
+        });
+        await speakFeedback(msg);
+        return false;
+      };
+
       try {
         const norm = normalizeVoiceSpeech(clean);
         const extractedDur = extractVoiceDuration(norm);
-        const hasDuration =
-          extractedDur.durationSeconds !== undefined || extractedDur.durationMinutes !== undefined;
+        const hasDuration = extractedDur.durationSeconds !== undefined || extractedDur.durationMinutes !== undefined;
         const isIntentionalStart =
           /^(?:drink|make|do|start|begin|take|perform|set|have|get|run|launch|work\s+on|focus\s+on|let'?s)\b/i.test(
             norm
           );
 
-        // --- TIER 1A: Zero-Mutation Conversational Interceptors (Weather, Time, Identity, Timer, Progress, Coins) ---
-        const curActiveTimer = activeTimerRef.current;
-        const curTasks = tasksRef.current || [];
-        const streakVal = (profileData as any)?.streak?.currentStreak || (profileData as any)?.streak?.highestStreak || (profileData as any)?.streak || 0;
-        const { amount: coinBalance } = getCachedDailyCoins();
-
+        const pData = refs.current.profileData as any;
+        const streakVal = pData?.streak?.currentStreak || pData?.streak?.highestStreak || pData?.streak || 0;
         const intercepted = evaluateVoiceInterceptors(clean, {
-          activeTimer: curActiveTimer,
-          tasks: curTasks,
+          activeTimer: refs.current.activeTimer,
+          tasks: refs.current.tasks || [],
           streak: typeof streakVal === 'number' ? streakVal : 0,
-          coins: typeof coinBalance === 'number' ? coinBalance : 0,
+          coins: getCachedDailyCoins().amount || 0,
         });
         if (intercepted.intercepted && intercepted.speechResponse) {
           setDetectedIntent({
@@ -964,16 +660,10 @@ export function VoiceProvider({ children, onActionComplete, onStateChange }: Voi
           return true;
         }
 
-        // --- TIER 1B: Local Zero-Latency Dictionary & Regex Match (0ms network roundtrip) ---
         const localMatch = matchLocalVoiceCommand(clean);
-        if (localMatch) {
-          setDetectedIntent(localMatch);
-          await executeIntent(localMatch);
-          return true;
-        }
+        if (localMatch) return runIntent(localMatch);
 
-        // --- TIER 1C: Fuzzy/Phonetic Match across User Routine AND 155-Item Daily Life Catalog ---
-        const existingCandidates = candidateTasksRef.current || [];
+        const existingCandidates = refs.current.candidateTasks || [];
         let bestCandidate: { name: string; duration?: number; category?: string } | null = null;
         let bestScore = 0;
         let runnerUpScore = 0;
@@ -989,10 +679,9 @@ export function VoiceProvider({ children, onActionComplete, onStateChange }: Voi
           }
         }
 
-        const candidateThreshold = isIntentionalStart ? 0.42 : 0.50;
         const userQualified =
           bestCandidate !== null &&
-          bestScore >= candidateThreshold &&
+          bestScore >= (isIntentionalStart ? 0.42 : 0.5) &&
           (bestScore >= 0.65 || bestScore - runnerUpScore >= 0.08);
 
         const catalogFuzzy = matchDailyLifeCatalogFuzzy(norm, {
@@ -1003,39 +692,14 @@ export function VoiceProvider({ children, onActionComplete, onStateChange }: Voi
         });
 
         if (catalogFuzzy && (!userQualified || catalogFuzzy.score >= bestScore)) {
-          const catalogIntent = buildCatalogPayload(
-            catalogFuzzy.item,
-            extractedDur,
-            Math.max(0.86, catalogFuzzy.score)
-          );
-          setDetectedIntent(catalogIntent);
-          await executeIntent(catalogIntent);
-          return true;
+          return runIntent(buildCatalogPayload(catalogFuzzy.item, extractedDur, Math.max(0.86, catalogFuzzy.score)));
         }
 
         if (userQualified && bestCandidate) {
-          const finalMins = extractedDur.durationMinutes || bestCandidate.duration || 15;
-          const finalSecs = extractedDur.durationSeconds || Math.round(finalMins * 60);
-          const durDisplay = finalSecs < 60 ? `${finalSecs}s` : `${finalMins}m`;
-
-          const candidateIntent: VoiceIntentPayload = {
-            action: 'TASK_CREATE',
-            taskName: bestCandidate.name,
-            category: (bestCandidate.category as any) || 'Productivity',
-            durationMinutes: finalMins,
-            durationSeconds: finalSecs,
-            speechFeedback: `Starting ${durDisplay} ${bestCandidate.name}.`,
-            confidence: Number(bestScore.toFixed(2)),
-          };
-
-          setDetectedIntent(candidateIntent);
-          await executeIntent(candidateIntent);
-          return true;
+          return runIntent(buildUserTaskTimerIntent(bestCandidate, extractedDur, bestScore, 'TASK_CREATE'));
         }
 
-        // --- TIER 1D: Prefix-Stripped Catalog Check (Never invents non-existent tasks!) ---
-        const genericStartMatch = norm.match(/^(?:start|begin|do|run|launch|work\s+on|focus\s+on)\s+(.+)$/i);
-        if (genericStartMatch && genericStartMatch[1]) {
+        if (/^(?:start|begin|do|run|launch|work\s+on|focus\s+on)\s+(.+)$/i.test(norm)) {
           const rawName = extractTaskQueryFromSpeech(norm);
           if (rawName && rawName.length >= 2) {
             const catalogMatch =
@@ -1046,27 +710,15 @@ export function VoiceProvider({ children, onActionComplete, onStateChange }: Voi
                 isImperativeStart: true,
                 minScore: 0.52,
               })?.item;
-
-            if (catalogMatch) {
-              const catalogIntent = buildCatalogPayload(catalogMatch, extractedDur, 0.92);
-              setDetectedIntent(catalogIntent);
-              await executeIntent(catalogIntent);
-              return true;
-            }
+            if (catalogMatch) return runIntent(buildCatalogPayload(catalogMatch, extractedDur, 0.92));
           }
         }
 
-        // --- TIER 2: Client-Side EmbeddingGemma Semantic Gate & 155-Task Catalog Index ---
         const gateResult = await evaluateSemanticGate(clean, existingCandidates);
-
-        // Direct Execution Gate (EmbeddingGemma resolved an existing catalog or routine task)
         if (gateResult.resolvedIntent && (gateResult.resolvedIntent.confidence || 0) >= SEMANTIC_INTENT_THRESHOLD) {
-          setDetectedIntent(gateResult.resolvedIntent);
-          await executeIntent(gateResult.resolvedIntent);
-          return true;
+          return runIntent(gateResult.resolvedIntent);
         }
 
-        // Check if matched user routine or catalog task with >= AutoExecMinMatch 0.68 similarity
         const taskMatches = await searchCommandsAndTasksWithEmbeddingGemma(
           clean,
           existingCandidates,
@@ -1074,75 +726,38 @@ export function VoiceProvider({ children, onActionComplete, onStateChange }: Voi
           SEMANTIC_INTENT_THRESHOLD
         );
         if (taskMatches.length > 0 && taskMatches[0].similarity >= SEMANTIC_INTENT_THRESHOLD) {
-          const matchedIntent = taskMatches[0].intent;
-          setDetectedIntent(matchedIntent);
-          await executeIntent(matchedIntent);
-          return true;
+          return runIntent(taskMatches[0].intent);
         }
 
-        // Strict OOD Rejection when neither EmbeddingGemma nor fuzzy catalog found any plausible candidate
         const hasPlausibleCandidates =
-          (gateResult.topCatalogCandidates && gateResult.topCatalogCandidates.length > 0) ||
-          findBestCatalogMatches(norm, { limit: 1 }).length > 0;
+          (gateResult.topCatalogCandidates?.length || 0) > 0 || findBestCatalogMatches(norm, { limit: 1 }).length > 0;
 
         if (!gateResult.passed && !hasPlausibleCandidates) {
-          triggerHaptic([40, 60, 40]);
-          const rejectionSpeech = "I couldn't match that to a task in your routine or catalog.";
-          setDetectedIntent({
-            action: 'SYSTEM_CONTROL',
-            actionType: 'OUT_OF_DOMAIN',
-            speechFeedback: rejectionSpeech,
-            confidence: 0,
-          });
-          await speakFeedback(rejectionSpeech);
-          return false;
+          return reject("I couldn't match that to a task in your routine or catalog.");
         }
 
-        // Offline Tier 3 bypass: resolve purely from EmbeddingGemma / fuzzy catalog without network roundtrip
         if (typeof navigator !== 'undefined' && !navigator.onLine) {
-          if (gateResult.resolvedIntent) {
-            setDetectedIntent(gateResult.resolvedIntent);
-            await executeIntent(gateResult.resolvedIntent);
-            return true;
-          }
+          if (gateResult.resolvedIntent) return runIntent(gateResult.resolvedIntent);
           const bestOfflineFuzzy = findBestCatalogMatches(norm, {
             hasDuration,
             isImperativeStart: isIntentionalStart,
             limit: 1,
           })[0];
           if (bestOfflineFuzzy && bestOfflineFuzzy.score >= 0.48 && bestOfflineFuzzy.matchedContentTokens >= 1) {
-            const offlineIntent = buildCatalogPayload(
-              bestOfflineFuzzy.item,
-              extractedDur,
-              Math.max(0.80, bestOfflineFuzzy.score)
-            );
-            setDetectedIntent(offlineIntent);
-            await executeIntent(offlineIntent);
-            return true;
+            return runIntent(buildCatalogPayload(bestOfflineFuzzy.item, extractedDur, Math.max(0.8, bestOfflineFuzzy.score)));
           }
-          triggerHaptic([40, 60, 40]);
-          await speakFeedback("Couldn't match that offline. Type or tap any task in Agent DM.");
-          return false;
+          return reject("Couldn't match that offline. Type or tap any task in Agent DM.");
         }
 
-        // --- TIER 3: JEV SystemOne Catalog Selection (picks best taskId from shortlist; never invents raw tasks) ---
-        const curTimer = activeTimerRef.current;
+        const curTimer = refs.current.activeTimer;
         const payload: VoiceCommandRequest = {
           transcript: clean,
           matchedDomain: gateResult.domain,
-          currentRoute: pathnameRef.current,
+          currentRoute: refs.current.pathname,
           activeTimerState: curTimer
-            ? {
-                isRunning: !curTimer.isPaused,
-                isPaused: curTimer.isPaused,
-                taskName: curTimer.taskName,
-              }
+            ? { isRunning: !curTimer.isPaused, isPaused: curTimer.isPaused, taskName: curTimer.taskName }
             : undefined,
-          existingTasks: existingCandidates.map((t) => ({
-            name: t.name,
-            duration: t.duration,
-            category: t.category,
-          })),
+          existingTasks: existingCandidates.map((t) => ({ name: t.name, duration: t.duration, category: t.category })),
           semanticCandidates: gateResult.topCatalogCandidates || [],
         };
 
@@ -1151,35 +766,20 @@ export function VoiceProvider({ children, onActionComplete, onStateChange }: Voi
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify(payload),
         });
-
-        if (!res.ok) {
-          throw new Error(`Failed to parse voice command (${res.status})`);
-        }
+        if (!res.ok) throw new Error(`Failed to parse voice command (${res.status})`);
 
         const data: VoiceIntentPayload = await res.json();
         setDetectedIntent(data);
 
-        if (data.actionType === 'NO_TASK_MATCH' || (data.confidence || 0) < 0.50) {
+        if (data.actionType === 'NO_TASK_MATCH' || (data.confidence || 0) < 0.5) {
           triggerHaptic([40, 60, 40]);
-          await speakFeedback(
-            data.speechFeedback || "I couldn't match that to a task. Try picking one from Agent DM."
-          );
+          await speakFeedback(data.speechFeedback || "I couldn't match that to a task. Try picking one from Agent DM.");
           return false;
         }
-
-        if ((data.confidence || 0) >= 0.78) {
-          await executeIntent(data);
-          return true;
-        } else if (gateResult.resolvedIntent) {
-          setDetectedIntent(gateResult.resolvedIntent);
-          await executeIntent(gateResult.resolvedIntent);
-          return true;
-        } else {
-          triggerHaptic([40, 60, 40]);
-          await speakFeedback("I couldn't match that to a task in your catalog or routine.");
-          return false;
-        }
-      } catch (err: any) {
+        if ((data.confidence || 0) >= 0.78) return runIntent(data);
+        if (gateResult.resolvedIntent) return runIntent(gateResult.resolvedIntent);
+        return reject("I couldn't match that to a task in your catalog or routine.");
+      } catch (err) {
         console.error('[Agent DM] Voice processing error:', err);
         setError('Could not process speech. Try again.');
         setAgentState('IDLE');
@@ -1189,78 +789,53 @@ export function VoiceProvider({ children, onActionComplete, onStateChange }: Voi
         isProcessingRef.current = false;
       }
     },
-    [triggerHaptic, executeIntent, speakFeedback, setAgentState, setTranscriptState, buildCatalogPayload]
+    [executeIntent, speakFeedback, setAgentState, setTranscriptState, buildCatalogPayload]
   );
 
-  // Stop listening gracefully and finalize transcript
   const stopListening = useCallback(() => {
-    stopMicVisualizerRef.current?.();
+    refs.current.stopMicVisualizer?.();
     if (silenceTimerRef.current) {
       clearTimeout(silenceTimerRef.current);
       silenceTimerRef.current = null;
     }
-
     isListeningRef.current = false;
     isStartingRef.current = false;
-
-    if (recognitionRef.current) {
-      try {
-        recognitionRef.current.stop();
-      } catch (e) {}
-    }
+    try {
+      recognitionRef.current?.stop();
+    } catch {}
 
     const currentText = sanitizeSpeechTranscript(transcriptRef.current);
-    const chosenText = currentText
-      ? selectBestTranscriptHypothesis(currentText, alternativesRef.current)
-      : '';
+    const chosenText = currentText ? selectBestTranscriptHypothesis(currentText, alternativesRef.current) : '';
     alternativesRef.current = [];
-    if (chosenText) {
-      processTranscript(chosenText);
-    } else {
-      setAgentState('IDLE');
-    }
+    if (chosenText) processTranscript(chosenText);
+    else setAgentState('IDLE');
   }, [processTranscript, selectBestTranscriptHypothesis, setAgentState]);
 
-  // Start Speech Recognition with full state guarding
   const startListening = useCallback(() => {
-    // Immediately stop any active TTS playback or native speech synthesis
-    stopNeuralPlaybackRef.current?.();
+    refs.current.stopNeuralPlayback?.();
     if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
       try {
         window.speechSynthesis.cancel();
-      } catch (e) {}
+      } catch {}
     }
-
-    // Guard against duplicate start calls
-    if (isStartingRef.current || isListeningRef.current) {
-      return;
-    }
+    if (isStartingRef.current || isListeningRef.current) return;
 
     setError(null);
     setTranscriptState('');
     setDetectedIntent(null);
     isProcessingRef.current = false;
-
     if (typeof window === 'undefined') return;
 
-    const SpeechRecognition =
-      (window as any).SpeechRecognition || (window as any).webkitSpeechRecognition;
-
+    const SpeechRecognition = (window as any).SpeechRecognition || (window as any).webkitSpeechRecognition;
     if (!SpeechRecognition) {
       const msg = 'Speech recognition is not supported in this browser. Please use Chrome or Edge.';
       setError(msg);
-      toastRef.current({
-        variant: 'destructive',
-        title: 'Voice Control Unavailable',
-        description: msg,
-      });
+      refs.current.toast({ variant: 'destructive', title: 'Voice Control Unavailable', description: msg });
       return;
     }
 
-    stopNeuralPlaybackRef.current?.();
     ensureAudioContextRunning();
     try {
-      // Abort any old recognition instance cleanly
       if (recognitionRef.current) {
         try {
           recognitionRef.current.onstart = null;
@@ -1268,7 +843,7 @@ export function VoiceProvider({ children, onActionComplete, onStateChange }: Voi
           recognitionRef.current.onerror = null;
           recognitionRef.current.onend = null;
           recognitionRef.current.abort();
-        } catch (e) {}
+        } catch {}
         recognitionRef.current = null;
       }
 
@@ -1285,7 +860,7 @@ export function VoiceProvider({ children, onActionComplete, onStateChange }: Voi
         isListeningRef.current = true;
         setAgentState('LISTENING');
         triggerHaptic([50]);
-        startMicVisualizerRef.current?.();
+        refs.current.startMicVisualizer?.();
       };
 
       recognition.onresult = (event: any) => {
@@ -1293,20 +868,15 @@ export function VoiceProvider({ children, onActionComplete, onStateChange }: Voi
         alternativesRef.current = alts;
         const full = alts[0] || assembleSpeechRecognitionResults(event.results);
         setTranscriptState(full);
-
         if (silenceTimerRef.current) {
           clearTimeout(silenceTimerRef.current);
           silenceTimerRef.current = null;
         }
-
-        const isFinal = Array.from(event.results).some((r: any) => r.isFinal);
-        if (isFinal && full.trim()) {
+        if (Array.from(event.results).some((r: any) => r.isFinal) && full.trim()) {
           isProcessingRef.current = true;
           stopListening();
           return;
         }
-
-        // Auto-finalize after 1250ms of silence once speech has been heard (avoids clipping trailing words on mobile)
         if (full.trim()) {
           silenceTimerRef.current = setTimeout(() => {
             if (isListeningRef.current && transcriptRef.current.trim()) {
@@ -1318,20 +888,10 @@ export function VoiceProvider({ children, onActionComplete, onStateChange }: Voi
       };
 
       recognition.onerror = (event: any) => {
-        stopMicVisualizerRef.current?.();
+        refs.current.stopMicVisualizer?.();
         console.warn('[Agent DM] Speech recognition event error:', event.error);
         isStartingRef.current = false;
-
-        // 'no-speech' is normal silence timeout, not an unrecoverable failure
-        if (event.error === 'no-speech') {
-          return;
-        }
-
-        // 'aborted' is triggered when stop/cancel was called
-        if (event.error === 'aborted') {
-          return;
-        }
-
+        if (event.error === 'no-speech' || event.error === 'aborted') return;
         isListeningRef.current = false;
         if (event.error === 'not-allowed' || event.error === 'service-not-allowed') {
           setError('Microphone permission was denied. Please allow microphone access.');
@@ -1348,7 +908,7 @@ export function VoiceProvider({ children, onActionComplete, onStateChange }: Voi
       };
 
       recognition.onend = () => {
-        stopMicVisualizerRef.current?.();
+        refs.current.stopMicVisualizer?.();
         isStartingRef.current = false;
         const cleanFinal = sanitizeSpeechTranscript(transcriptRef.current);
         if (cleanFinal && !isProcessingRef.current) {
@@ -1360,9 +920,7 @@ export function VoiceProvider({ children, onActionComplete, onStateChange }: Voi
         } else {
           alternativesRef.current = [];
           isListeningRef.current = false;
-          if (!isProcessingRef.current) {
-            setAgentState('IDLE');
-          }
+          if (!isProcessingRef.current) setAgentState('IDLE');
         }
       };
 
@@ -1375,33 +933,26 @@ export function VoiceProvider({ children, onActionComplete, onStateChange }: Voi
       setError(err.message || 'Error starting microphone.');
       setAgentState('IDLE');
     }
-  }, [triggerHaptic, processTranscript, selectBestTranscriptHypothesis, stopListening, setAgentState, setTranscriptState, ensureAudioContextRunning]);
+  }, [processTranscript, selectBestTranscriptHypothesis, stopListening, setAgentState, setTranscriptState, ensureAudioContextRunning]);
 
-  // Cancel listening and reset transcript
   const cancelListening = useCallback(() => {
-    stopMicVisualizerRef.current?.();
+    refs.current.stopMicVisualizer?.();
     if (silenceTimerRef.current) {
       clearTimeout(silenceTimerRef.current);
       silenceTimerRef.current = null;
     }
-
     isListeningRef.current = false;
     isStartingRef.current = false;
     isProcessingRef.current = false;
-
-    stopNeuralPlaybackRef.current?.();
-    if (recognitionRef.current) {
-      try {
-        recognitionRef.current.abort();
-      } catch (e) {}
-    }
-
+    refs.current.stopNeuralPlayback?.();
+    try {
+      recognitionRef.current?.abort();
+    } catch {}
     setTranscriptState('');
     setDetectedIntent(null);
     setAgentState('IDLE');
   }, [setAgentState, setTranscriptState]);
 
-  // High-level toggle methods
   const openAgentDM = useCallback(() => {
     setIsOpen(true);
     warmupSemanticGate();
@@ -1409,10 +960,7 @@ export function VoiceProvider({ children, onActionComplete, onStateChange }: Voi
     ensureDomainAnchorsInitialized().catch(() => {});
     ensureCatalogEmbeddingsInitialized().catch(() => {});
     ensureIntentEmbeddingsInitialized().catch(() => {});
-    // Short tick to allow UI to mount before mic stream initialization
-    setTimeout(() => {
-      startListening();
-    }, 100);
+    setTimeout(() => startListening(), 100);
   }, [setIsOpen, startListening]);
 
   const closeAgentDM = useCallback(() => {
@@ -1421,23 +969,16 @@ export function VoiceProvider({ children, onActionComplete, onStateChange }: Voi
   }, [cancelListening, setIsOpen]);
 
   const toggleAgentDM = useCallback(() => {
-    if (isOpenRef.current) {
-      closeAgentDM();
-    } else {
-      openAgentDM();
-    }
+    if (isOpenRef.current) closeAgentDM();
+    else openAgentDM();
   }, [openAgentDM, closeAgentDM]);
 
   useEffect(() => {
     return () => {
-      if (silenceTimerRef.current) {
-        clearTimeout(silenceTimerRef.current);
-      }
-      if (recognitionRef.current) {
-        try {
-          recognitionRef.current.abort();
-        } catch (e) {}
-      }
+      if (silenceTimerRef.current) clearTimeout(silenceTimerRef.current);
+      try {
+        recognitionRef.current?.abort();
+      } catch {}
     };
   }, []);
 
@@ -1473,19 +1014,13 @@ export function VoiceProvider({ children, onActionComplete, onStateChange }: Voi
   return <VoiceContext.Provider value={value}>{children}</VoiceContext.Provider>;
 }
 
-// Hook consumers
-export function useVoiceController(props?: { onActionComplete?: () => void; onStateChange?: (state: VoiceAgentState) => void } | (() => void)) {
+export function useVoiceController(
+  _props?: { onActionComplete?: () => void; onStateChange?: (state: VoiceAgentState) => void } | (() => void)
+) {
   const context = useContext(VoiceContext);
-  if (!context) {
-    throw new Error('useVoiceController must be used within a VoiceProvider');
-  }
+  if (!context) throw new Error('useVoiceController must be used within a VoiceProvider');
   return context;
 }
 
-export function useVoiceContext() {
-  const context = useContext(VoiceContext);
-  if (!context) {
-    throw new Error('useVoiceContext must be used within a VoiceProvider');
-  }
-  return context;
-}
+// Alias for backwards compatibility
+export const useVoiceContext = useVoiceController;

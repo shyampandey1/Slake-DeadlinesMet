@@ -5,9 +5,9 @@
   "scripts": {
     "dev": "next dev",
     "build": "next build --turbopack",
+    "build:wasm": "wasm-pack build crates/dm-core-wasm --target web --out-dir ../../public/wasm --release",
     "start": "next start",
     "lint": "next lint",
-    "build:wasm": "wasm-pack build crates/dm-semantic-wasm --target web --out-dir ../../public/wasm",
     "postinstall": "node -e \"try { fs.rmSync('.next', { recursive: true, force: true }); } catch (e) {}\""
   },
   "dependencies": {

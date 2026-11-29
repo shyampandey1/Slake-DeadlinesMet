@@ -1,15 +1,15 @@
 {
-  "name": "dm-semantic-wasm",
+  "name": "dm-core-wasm",
   "type": "module",
-  "description": "Zero-GC Rust/WASM semantic vectorization, batch cosine similarity, and fuzzy matching engine for DeadlinesMet",
+  "description": "Core deterministic vector, similarity, and ranking primitives for DeadlinesMet",
   "version": "0.1.0",
   "files": [
-    "dm_semantic_wasm_bg.wasm",
-    "dm_semantic_wasm.js",
-    "dm_semantic_wasm.d.ts"
+    "dm_core_wasm_bg.wasm",
+    "dm_core_wasm.js",
+    "dm_core_wasm.d.ts"
   ],
-  "main": "dm_semantic_wasm.js",
-  "types": "dm_semantic_wasm.d.ts",
+  "main": "dm_core_wasm.js",
+  "types": "dm_core_wasm.d.ts",
   "sideEffects": [
     "./snippets/*"
   ]

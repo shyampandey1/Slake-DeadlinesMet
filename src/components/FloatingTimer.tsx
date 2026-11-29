@@ -100,7 +100,10 @@ export default function FloatingTimer() {
 
   // Keep timeRemaining in sync with the activeTimer
   useEffect(() => {
-    if (!activeTimer) return;
+    if (!activeTimer) {
+      setTimeRemaining(0);
+      return;
+    }
 
     const calculateTimeRemaining = () => {
       if (activeTimer.isPaused) {
@@ -115,42 +118,71 @@ export default function FloatingTimer() {
       return diff;
     };
 
-    setTimeRemaining(calculateTimeRemaining());
+    const handleCompletion = () => {
+      const dedupeKey = `notified_floating_${activeTimer.expectedEndTime}`;
+      if (sessionStorage.getItem(dedupeKey) !== "true") {
+        sessionStorage.setItem(dedupeKey, "true");
+        if (typeof window !== "undefined" && "Notification" in window && Notification.permission === "granted") {
+          const taskTitle = activeTimer.taskName;
+          if ("serviceWorker" in navigator) {
+            navigator.serviceWorker.ready.then((reg) => {
+              reg.showNotification("Session Complete!", {
+                ...({ vibrate: [300, 100, 300] } as any),
+                body: `Time's up! You've finished: ${taskTitle}`,
+                icon: "/icon-192.png",
+                badge: "/badge-72.png",
+                tag: "timer-done",
+                data: { url: "/timer?from_notification=true", type: "TIMER" },
+                requireInteraction: true,
+              });
+            }).catch(() => {});
+          }
+        }
+      }
+    };
+
+    const syncNow = () => {
+      const remaining = calculateTimeRemaining();
+      setTimeRemaining(remaining);
+      if (remaining <= 0 && !activeTimer.isPaused) {
+        handleCompletion();
+      }
+      return remaining;
+    };
+
+    syncNow();
 
     if (activeTimer.isPaused) return;
 
     const interval = setInterval(() => {
-      const remaining = calculateTimeRemaining();
-      setTimeRemaining(remaining);
+      const remaining = syncNow();
       if (remaining <= 0) {
         clearInterval(interval);
-        const dedupeKey = `notified_floating_${activeTimer.expectedEndTime}`;
-        if (sessionStorage.getItem(dedupeKey) !== "true") {
-          sessionStorage.setItem(dedupeKey, "true");
-          if (typeof window !== "undefined" && "Notification" in window && Notification.permission === "granted") {
-            const taskTitle = activeTimer.taskName;
-            if ("serviceWorker" in navigator) {
-              navigator.serviceWorker.ready.then((reg) => {
-                reg.showNotification("Session Complete!", {
-                  ...({ vibrate: [300, 100, 300] } as any),
-                  body: `Time's up! You've finished: ${taskTitle}`,
-                  icon: "/icon-192.png",
-                  badge: "/badge-72.png",
-                  tag: "timer-done",
-                                    data: { url: "/timer?from_notification=true", type: "TIMER" },
-                  requireInteraction: true,
-                });
-              }).catch(() => {});
-            }
-          }
-        }
       }
     }, 1000);
 
-    return () => clearInterval(interval);
+    const onVisibilityChange = () => {
+      if (document.visibilityState === "visible") {
+        syncNow();
+      }
+    };
+    document.addEventListener("visibilitychange", onVisibilityChange);
+
+    return () => {
+      clearInterval(interval);
+      document.removeEventListener("visibilitychange", onVisibilityChange);
+    };
   }, [activeTimer]);
 
-  if (isTimerPage || !activeTimer || timeRemaining <= 0) {
+  const effectiveTimeRemaining = activeTimer
+    ? timeRemaining > 0
+      ? timeRemaining
+      : activeTimer.isPaused
+        ? Math.max(0, Math.round(activeTimer.timeLeftWhenPaused ?? activeTimer.initialDuration * 60))
+        : Math.max(0, Math.round((activeTimer.expectedEndTime - Date.now()) / 1000))
+    : 0;
+
+  if (isTimerPage || !activeTimer || effectiveTimeRemaining <= 0) {
     return null;
   }
 
@@ -196,7 +228,7 @@ export default function FloatingTimer() {
   const handlePlayPause = (e: React.MouseEvent) => {
     e.stopPropagation();
     const newPaused = !activeTimer.isPaused;
-    updateTimer({ isPaused: newPaused }, timeRemaining);
+    updateTimer({ isPaused: newPaused }, effectiveTimeRemaining);
   };
 
   const handleClose = (e: React.MouseEvent) => {
@@ -261,7 +293,7 @@ export default function FloatingTimer() {
       {/* Live Timer Counter and Control Buttons */}
       <div className="flex items-center gap-2 shrink-0">
         <span className="font-mono text-xs sm:text-sm font-black bg-white/10 border border-white/10 px-2 py-0.5 rounded-lg text-primary shadow-inner tracking-tight pointer-events-none">
-          {formatTime(timeRemaining)}
+          {formatTime(effectiveTimeRemaining)}
         </span>
 
         <div className="flex items-center gap-1 border-l border-white/15 pl-2">

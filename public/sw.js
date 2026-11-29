@@ -18,8 +18,6 @@ const APP_SHELL_URLS = [
   '/icon-512.png',
   '/badge-72.png',
   '/gaze-worker.js',
-  '/wasm/dm_semantic_wasm.js',
-  '/wasm/dm_semantic_wasm_bg.wasm',
 ];
 
 async function precacheUrls(urls) {
