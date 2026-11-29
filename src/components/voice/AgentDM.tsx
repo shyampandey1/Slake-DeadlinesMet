@@ -108,7 +108,7 @@ export default function AgentDM() {
     };
   }, [nlQuery, candidateTasks]);
 
-  // Filtered view of all 155 DL-001..DL-155 tasks & controls
+  // Filtered view of all tasks & controls
   const filteredCatalog = useMemo(() => {
     return searchDailyLifeCatalog(nlQuery, {
       domainGroup: selectedDomain,
@@ -372,12 +372,6 @@ export default function AgentDM() {
                 </span>
                 <span>Agent DM</span>
               </span>
-              <Badge
-                variant="outline"
-                className="text-[11px] font-medium border-primary/30 text-primary bg-primary/10 whitespace-nowrap rounded-full px-2.5 py-0.5 shrink-0"
-              >
-                {DAILY_LIFE_CATALOG.length} Tasks
-              </Badge>
             </DialogTitle>
             <DialogDescription className="text-slate-400 text-xs flex flex-wrap items-center justify-between gap-1.5">
               <span>Say or type any task to start a timer or log a habit.</span>
@@ -559,11 +553,11 @@ export default function AgentDM() {
               </div>
             )}
 
-            {/* Complete 15-Domain Catalog Browser */}
+            {/* Complete Domain Catalog Browser */}
             <div className="flex flex-col gap-2">
               <div className="flex items-center justify-between gap-2 shrink-0">
                 <span className="text-xs font-semibold text-slate-300">
-                  All Tasks ({filteredCatalog.length})
+                  All Tasks
                 </span>
                 <span className="text-[11px] text-slate-400">
                   Tap any task to start
@@ -582,7 +576,7 @@ export default function AgentDM() {
                       : "bg-white/5 text-slate-300 border-white/10 hover:border-primary/40"
                   )}
                 >
-                  All ({DAILY_LIFE_CATALOG.length})
+                  All
                 </button>
                 {DAILY_LIFE_DOMAIN_GROUPS.map((group) => (
                   <button
@@ -609,7 +603,7 @@ export default function AgentDM() {
                       No matching tasks for "{nlQuery}". Try another phrase or clear the search.
                     </p>
                   ) : (
-                    filteredCatalog.map((item) => {
+                    filteredCatalog.slice(0, 120).map((item) => {
                       const ItemIcon = getTaskIcon(item.icon, ListChecks);
                       const isQuickLog = item.intent === "TASK_LOG_QUICK";
                       const isControl = item.domainGroup === "Timer & Agent Controls";

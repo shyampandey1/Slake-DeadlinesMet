@@ -2,6 +2,20 @@
 
 All notable changes to the DeadlinesMet (Slake) ecosystem will be documented in this file.
 
+## [2.9.0] - 2026-11-29
+
+### Expanded Daily Life Task Library, Cleaner Agent DM UI, Lock-Screen Timer Fix & `dm-core-wasm`
+- **Expanded Daily Life Catalog (`src/config/dailyLifeCatalog.ts`):**
+  - Expanded the canonical Daily Life catalog to **1,085 tasks** (`DL-0001`–`DL-1085`) and **4,118 natural-language utterances** across **22 domain groups**, adding Family Caregiving, Health/Medical/Recovery, Sports & Outdoor Recreation, Business & Freelance Ops, Spiritual & Cultural Practice, Digital Wellbeing & Tech Hygiene, and Specialized Professions & Craft.
+- **Cleaner Task Library & Agent DM UI (`AgentDM.tsx`, `AddTaskDialog.tsx`):**
+  - Removed raw task count numbers from the Agent DM header badge, `All Tasks` heading, and `All` / `Library` filter pills for a cleaner interface, and added list windowing (`slice(0, 120)`) for instant modal rendering.
+- **Lock-Screen Timer Persistence (`useActiveTimer.tsx`, `FloatingTimer.tsx`):**
+  - Prevented unconfirmed or cached Firestore `active_sessions` snapshots from wiping local active timers after phone lock/unlock, added `visibilitychange` re-sync, and ensured `FloatingTimer` recalculates immediately on wake.
+- **Unified Rust/WASM Compute Layer (`crates/dm-core-wasm`, `src/lib/wasmCore.ts`):**
+  - Compiled `dm-core-wasm` (`vector`, `similarity`, `ranking`) to WebAssembly and wired it into `clientEmbedder.ts`, `textSimilarity.ts`, and `logVectorStore.ts` with automatic TypeScript fallback.
+- **In-App Changelog (`HamburgerMenu.tsx`, `AuthWrapper.tsx`):**
+  - Updated **What's New** to `v3.3`.
+
 ## [2.8.2] - 2026-11-27
 
 ### 155-Task Daily Life Catalog, Task List Library & Upgraded Agent DM

@@ -32,6 +32,15 @@ import { Menu, User, BookText, ClipboardList, Calendar, Settings, Sparkles, Info
 
 const changelog = [
   {
+      version: "v3.3",
+      date: "Nov 29",
+      features: [
+        { name: "Expanded Real-Life Task Library (22 Domains)", description: "Added over a thousand real-world daily tasks and thousands of natural-language phrases covering family caregiving, health & recovery, sports, freelance ops, digital wellbeing, spiritual practice & specialized crafts.", icon: "layers" },
+        { name: "Cleaner Agent DM & Task Picker UI", description: "Removed raw task count badges from Agent DM and Task Library pills for a cleaner interface, with instant search and filtering across all 22 domains.", icon: "brain-circuit" },
+        { name: "Lock-Screen Timer Persistence & Rust/WASM Core", description: "Fixed active timers disappearing after phone lock/unlock and introduced dm-core-wasm for fast deterministic vector & fuzzy text matching.", icon: "zap" },
+      ]
+  },
+  {
       version: "v3.2",
       date: "Nov 27",
       features: [

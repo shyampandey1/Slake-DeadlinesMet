@@ -215,7 +215,7 @@ export default function AddTaskDialog({
                 className="h-7 px-2.5 text-[11px] rounded-xl gap-1 shrink-0"
               >
                 <BookMarked className="w-3.5 h-3.5" />
-                {showLibrary ? "Hide Library" : `Library (${DAILY_LIFE_TASKS.length})`}
+                {showLibrary ? "Hide Library" : "Library"}
               </Button>
             )}
           </DialogTitle>
@@ -235,7 +235,7 @@ export default function AddTaskDialog({
                   <Input
                     value={libraryQuery}
                     onChange={(e) => setLibraryQuery(e.target.value)}
-                    placeholder="Search 140 tasks (e.g. chai, dishes, leetcode, yoga)..."
+                    placeholder="Search tasks (e.g. chai, dishes, leetcode, yoga)..."
                     className="pl-8 h-8 text-xs rounded-xl bg-background/80"
                   />
                 </div>
@@ -252,7 +252,7 @@ export default function AddTaskDialog({
                       : "bg-background/60 text-muted-foreground border-border hover:border-primary/40"
                   )}
                 >
-                  All ({DAILY_LIFE_TASKS.length})
+                  All
                 </button>
                 {DAILY_LIFE_TASK_DOMAIN_GROUPS.map((group) => (
                   <button
@@ -278,7 +278,7 @@ export default function AddTaskDialog({
                       No matching tasks found.
                     </p>
                   ) : (
-                    filteredLibrary.map((spec) => {
+                    filteredLibrary.slice(0, 120).map((spec) => {
                       const SpecIcon = getTaskIcon(spec.icon, Sparkles);
                       return (
                         <button
